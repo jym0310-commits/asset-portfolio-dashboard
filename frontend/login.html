@@ -93,7 +93,17 @@
         <button type="submit" class="btn btn-primary auth-submit" id="signupSubmitBtn" disabled>회원가입</button>
       </form>
 
-      <div id="oauthLogin" class="hidden"><p class="auth-link-row">소셜 로그인 (기존 계정 연결 후 이용)</p><p id="oauthLoginMessage" class="auth-error hidden" role="status"></p><div id="oauthLoginButtons" class="auth-form"></div></div>
+      <div id="oauthLogin" class="hidden">
+        <p class="auth-link-row" id="oauthHeading">소셜 계정으로 로그인</p>
+        <p id="oauthLoginMessage" class="auth-error hidden" role="status"></p>
+        <div id="oauthSignupConsent" class="terms-box hidden">
+          <label class="terms-row"><input type="checkbox" id="oauthSignupTerms"><span>[필수] <a href="legal/terms.html" target="_blank" rel="noopener">이용약관</a> 동의</span></label>
+          <label class="terms-row"><input type="checkbox" id="oauthSignupPrivacy"><span>[필수] <a href="legal/privacy.html" target="_blank" rel="noopener">개인정보 수집·이용</a> 동의</span></label>
+          <p class="field-hint">기존 자산 기록이 있다면 새로 가입하지 말고 기존 계정으로 로그인한 뒤 연결하세요.</p>
+        </div>
+        <div id="oauthLoginButtons" class="auth-form"></div>
+        <p class="field-hint" id="oauthLoginHint">처음이라면 회원가입 탭에서 Google·카카오로 가입하세요.</p>
+      </div>
       <p class="auth-hint">현금·부동산·주식·코인까지, 내 자산을 한눈에</p>
     </div>
   </div>
