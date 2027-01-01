@@ -39,71 +39,72 @@
     location.assign(u.toString());
   }
   async function setup() {
-    const login = document.getElementById('oauthLogin');
+    const methods = document.getElementById('authMethods');
     const settingsLink = document.getElementById('oauthSettingsLink');
     const form = document.getElementById('oauthLinkForm');
-    if (!login && !settingsLink && !form) return;
+    if (!methods && !settingsLink && !form) return;
+    const loginMessage = document.getElementById('oauthLoginMessage');
+    const availability = document.getElementById('oauthAvailability');
+    if (methods && msg && Object.hasOwn(msgs, msg)) setMessage(loginMessage, msgs[msg]);
     let s;
     try { s = await status(); } catch {
+      if (methods) setMessage(availability, '소셜 로그인 확인에 실패했어요. 이메일 로그인 또는 가입은 계속 이용할 수 있습니다.');
       if (form) setMessage(document.getElementById('oauthSettingsMessage'), '설정을 불러오지 못했습니다. 다시 시도해주세요.');
       return;
     }
     const enabled = filtered(s.providers), linked = filtered(s.linked);
-    const canonical = s.canonicalOrigin && /^https:\/\//.test(s.canonicalOrigin) ? s.canonicalOrigin : null;
-    if (login && enabled.length) {
-      login.classList.remove('hidden');
-      const slot = document.getElementById('oauthLoginButtons'),
-        message = document.getElementById('oauthLoginMessage'),
-        heading = document.getElementById('oauthHeading'),
-        consent = document.getElementById('oauthSignupConsent'),
-        terms = document.getElementById('oauthSignupTerms'),
-        privacy = document.getElementById('oauthSignupPrivacy'),
-        hint = document.getElementById('oauthLoginHint'),
-        signupBtn = document.getElementById('signupTabBtn'),
-        loginBtn = document.getElementById('loginTabBtn'),
-        signupForm = document.getElementById('signupForm');
-      if (msg && msgs[msg]) setMessage(message, msgs[msg]);
-      if (canonical && location.origin !== canonical) {
-        const link = document.createElement('a');
-        link.className = 'btn btn-primary auth-submit';
-        link.textContent = '새 주소에서 소셜 로그인 또는 가입';
-        link.href = canonical + '/login.html';
-        slot.append(link);
-        hint.textContent = '기존 이메일 로그인은 이 주소에서도 계속 사용할 수 있어요.';
-        return;
+    let canonical = null;
+    try {
+      const u = new URL(s.canonicalOrigin);
+      if (u.protocol === 'https:' && (s.canonicalOrigin === u.origin || s.canonicalOrigin === u.origin + '/')) canonical = u.origin;
+    } catch { /* Missing or malformed canonical address: stay on this origin. */ }
+    if (methods) {
+      const buttons = { google:document.getElementById('googleAuthBtn'), kakao:document.getElementById('kakaoAuthBtn') };
+      const terms = document.getElementById('agreeTermsCheckbox'),
+        privacy = document.getElementById('agreePrivacyCheckbox');
+      const elsewhere = canonical && location.origin !== canonical;
+      if (elsewhere && enabled.length) {
+        setMessage(availability, '소셜 인증은 새 주소에서 계속됩니다. 이메일은 이 주소에서도 사용할 수 있어요.');
+      } else if (enabled.length < Object.keys(names).length) {
+        setMessage(availability, '현재 일부 소셜 인증을 사용할 수 없어요. 이메일은 계속 이용할 수 있습니다.');
+      } else {
+        availability.classList.add('hidden');
       }
-      function render(signup) {
-        login.classList.remove('hidden');
-        document.getElementById("forgotPasswordRow").classList.toggle("hidden", signup);
-        heading.textContent = signup ? '소셜 계정으로 가입' : '소셜 계정으로 로그인';
-        consent.classList.toggle('hidden', !signup);
-        hint.textContent = signup ? '또는 아래 이메일 가입 양식을 이용하세요.' : '처음이라면 회원가입 탭에서 Google·카카오로 가입하세요.';
-        if (signup) signupForm.before(login); else signupForm.after(login);
-        slot.replaceChildren();
-        for (const p of enabled) slot.append(makeButton(names[p] + (signup ? '로 가입' : '로 로그인'), async () => {
-          if (!signup) { location.assign(api + '/' + p + '/start'); return; }
-          if (!terms.checked || !privacy.checked) {
-            setMessage(message,'필수 약관과 개인정보 수집·이용에 동의해주세요.');
-            return;
-          }
-          const buttons = Array.from(slot.querySelectorAll('button'));
-          buttons.forEach(b => b.disabled = true);
-          try {
-            const res = await fetch(api + '/' + p + '/signup', {
-              method:'POST', headers:{'Content-Type':'application/json'},
-              body: JSON.stringify({terms_agreed:terms.checked, privacy_agreed:privacy.checked})
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) { setMessage(message,data.error || '가입을 시작하지 못했습니다.');return; }
-            redirectProvider(data,p);
-          } catch {setMessage(message,'가입을 시작하지 못했습니다. 다시 시도해주세요.');}
-          finally {buttons.forEach(b => b.disabled = false);}
-        },p));
-      }
-      loginBtn.addEventListener('click',() => render(false));
-      signupBtn.addEventListener('click',() => render(true));
-      document.getElementById('forgotPasswordLink').addEventListener('click',() => login.classList.add('hidden'));
-      render(signupBtn.classList.contains('active'));
+      let pending = false;
+      const syncButtons = () => {
+        for (const p of Object.keys(buttons)) buttons[p].disabled = pending || !enabled.includes(p);
+      };
+      syncButtons();
+      for (const p of Object.keys(buttons)) buttons[p].addEventListener('click', async () => {
+        if (pending || !enabled.includes(p)) return;
+        const signup = methods.dataset.mode === 'signup';
+        const version = methods.dataset.version;
+        if (elsewhere) {
+          location.assign(canonical + '/login.html' + (signup ? '?mode=signup' : ''));
+          return;
+        }
+        if (!signup) { location.assign(api + '/' + p + '/start'); return; }
+        loginMessage.classList.add('hidden');
+        if (!terms.checked || !privacy.checked) {
+          setMessage(loginMessage,'필수 약관과 개인정보 수집·이용에 동의해주세요.');
+          (!terms.checked ? terms : privacy).focus();
+          return;
+        }
+        pending = true; syncButtons();
+        try {
+          const res = await fetch(api + '/' + p + '/signup', {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({terms_agreed:terms.checked,privacy_agreed:privacy.checked})
+          });
+          const data = await res.json().catch(() => ({}));
+          // The visitor may switch tabs or choose email while the provider request is outstanding.
+          if (version !== methods.dataset.version) return;
+          if (!res.ok) { setMessage(loginMessage,data.error || '가입을 시작하지 못했습니다.');return; }
+          redirectProvider(data,p);
+        } catch {
+          if (version === methods.dataset.version) setMessage(loginMessage,'가입을 시작하지 못했습니다. 다시 시도해주세요.');
+        } finally { pending = false; syncButtons(); }
+      });
     }
     if (settingsLink && s.signedIn && (enabled.length || linked.length)) {
       settingsLink.classList.remove('hidden');
