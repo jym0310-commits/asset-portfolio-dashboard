@@ -1,8 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { db } = require('../db');
-const { toKRW } = require('../config');
-const { getCachedUsdKrwRate } = require('../services/exchangeRateService');
+const { getQuoteForHolding, evaluateHolding, getFxStatus } = require('../services/quoteQuality');
 const { refreshAllPrices, snapshotNetWorth } = require('../services/priceRefreshService');
 const { requireAuth } = require('../middleware/requireAuth');
 const { resolveOwner } = require('../middleware/resolveOwner');
@@ -40,54 +39,8 @@ function getHoldingsWithCurrent(userId, filters = {}) {
     .prepare(`SELECT * FROM holdings WHERE ${conditions.join(' AND ')}`)
     .all(...params);
 
-  return holdings.map((h) => {
-    const latest = db
-      .prepare(
-        `SELECT close_price, date FROM price_history
-         WHERE symbol = ? AND asset_type = ?
-         ORDER BY date DESC LIMIT 1`
-      )
-      .get(h.symbol, h.asset_type);
-
-    const currentPrice = latest ? latest.close_price : h.avg_price;
-    const costTotal = h.avg_price * h.quantity;
-    const currentTotal = currentPrice * h.quantity;
-    const profit = currentTotal - costTotal;
-    const profitRate = costTotal > 0 ? (profit / costTotal) * 100 : 0;
-
-    // 현재 평가금액: 지금(실시간) 환율로 환산
-    const currentTotalKRW = toKRW(currentTotal, h.currency);
-    // 매수 원가: 매수 시점에 저장해둔 환율로 환산 (없으면 현재 환율로 대체)
-    const costTotalKRW =
-      h.currency === 'USD'
-        ? costTotal * (h.purchase_fx_rate || getCachedUsdKrwRate())
-        : toKRW(costTotal, h.currency);
-
-    return {
-      id: h.id,
-      symbol: h.symbol,
-      name: h.name,
-      asset_type: h.asset_type,
-      sector: h.sector,
-      institution: h.institution,
-      exchange: h.exchange,
-      purchase_date: h.purchase_date,
-      purchase_fx_rate: h.purchase_fx_rate,
-      cost_fx_estimated: h.currency === 'USD' && !h.purchase_fx_rate,
-      currency: h.currency,
-      quantity: h.quantity,
-      avg_price: h.avg_price,
-      current_price: currentPrice,
-      last_price_date: latest ? latest.date : null,
-      cost_total: Math.round(costTotal),
-      current_total: Math.round(currentTotal),
-      current_total_krw: Math.round(currentTotalKRW),
-      cost_total_krw: Math.round(costTotalKRW),
-      profit: Math.round(profit),
-      profit_krw: Math.round(currentTotalKRW - costTotalKRW),
-      profit_rate: Number(profitRate.toFixed(2)),
-    };
-  });
+  const now=Date.now(), fx=getFxStatus(now);
+  return holdings.map(h=>({id:h.id,symbol:h.symbol,name:h.name,asset_type:h.asset_type,sector:h.sector,institution:h.institution,exchange:h.exchange,purchase_date:h.purchase_date,purchase_fx_rate:h.purchase_fx_rate,quantity:h.quantity,avg_price:h.avg_price,...evaluateHolding(h,getQuoteForHolding(h,now),fx)}));
 }
 
 // GET /api/holdings?type=domestic_stock|overseas_stock|crypto&institution=한국투자증권
@@ -356,15 +309,18 @@ router.get('/stock-summary', (req, res) => {
   }
 
   const currentTotal = stocks.reduce((sum, s) => sum + s.current_total_krw, 0);
-  const costTotal = stocks.reduce((sum, s) => sum + s.cost_total_krw, 0);
-  const profit = currentTotal - costTotal;
-  const profitRate = costTotal > 0 ? (profit / costTotal) * 100 : 0;
+  const complete=stocks.every(s=>s.profit_krw!==null&&s.cost_total_krw!==null);
+  const costTotal=stocks.reduce((sum,s)=>sum+(s.cost_total_krw||0),0);
+  const profit=complete?stocks.reduce((sum,s)=>sum+s.profit_krw,0):null;
+  const profitRate=complete&&costTotal>0?Number((100*profit/costTotal).toFixed(1)):null;
 
   res.json({
     currency: 'KRW',
     current_total: Math.round(currentTotal),
-    profit: Math.round(profit),
-    profit_rate: Number(profitRate.toFixed(1)),
+    profit,
+    profit_rate: profitRate,
+    valuation_estimated:stocks.some(s=>s.valuation_estimated),
+    unresolved_count:stocks.filter(s=>s.profit_krw===null).length,
   });
 });
 
@@ -373,7 +329,7 @@ router.get('/realized-pnl', (req, res) => {
   const year = req.query.year || new Date().getFullYear().toString();
   const { market } = req.query;
 
-  let query = `SELECT COALESCE(SUM(realized_pnl), 0) AS total, SUM(CASE WHEN realized_pnl IS NULL THEN 1 ELSE 0 END) AS unresolved_count
+  let query = `SELECT COALESCE(SUM(realized_pnl), 0) AS total, SUM(CASE WHEN realized_pnl IS NULL THEN 1 ELSE 0 END) AS unresolved_count, COUNT(*) AS trade_count
      FROM transactions
      WHERE user_id = ? AND trade_type = 'sell' AND strftime('%Y', trade_date) = ?`;
   const params = [req.ownerId, year];
@@ -389,6 +345,7 @@ router.get('/realized-pnl', (req, res) => {
     year,
     realized_pnl: Math.round(row.total),
     unresolved_count: row.unresolved_count || 0,
+    trade_count:row.trade_count||0,
   });
 });
 

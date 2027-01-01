@@ -3,7 +3,7 @@ const router = express.Router();
 const { requireAuth } = require('../middleware/requireAuth');
 const { getDomesticIndex, getOverseasPrice } = require('../services/kisApi');
 const { getTickerPrices } = require('../services/upbitApi');
-const { getUsdKrwRate } = require('../services/fxService');
+const { refreshExchangeRate } = require('../services/exchangeRateService');
 
 const { searchSymbols } = require('../services/symbolCatalog');
 
@@ -40,8 +40,8 @@ router.get('/overview', async (req, res) => {
   }
 
   try {
-    const rate = await getUsdKrwRate();
-    result.usdKrw = { price: rate, status: 'ok' };
+    const fx=await refreshExchangeRate();
+    result.usdKrw={...fx,price:fx.rate,fx_status:fx.status,status:fx.status==='estimated'?'error':'ok'};
   } catch (err) {
     result.usdKrw = { status: 'error', error: err.message };
   }

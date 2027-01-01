@@ -18,12 +18,14 @@ stub('kisApi', {
   },
 });
 stub('upbitApi', {
+  getTickerQuotes: async symbols => Object.fromEntries(symbols.map(s=>[s,{price:10,observed_at:new Date().toISOString()}])),
   getTickerPrices: async (symbols) => Object.fromEntries(symbols.map((s) => [s, 10])),
 });
 stub('exchangeRateService', {
   getCachedUsdKrwRate: () => 1400,
   getLastUpdatedAt: () => new Date(),
-  refreshExchangeRate: async () => {},
+  getFxStatus:()=>({rate:1400,status:'recent',source:'test',updated_at:new Date().toISOString(),fetched_at:new Date().toISOString(),attempt_status:'ok'}),
+  refreshExchangeRate: async () => ({rate:1400,status:'recent',source:'test',attempt_status:'ok'}),
 });
 const { db, initSchema } = require('../src/db');
 initSchema();

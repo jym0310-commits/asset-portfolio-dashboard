@@ -44,10 +44,50 @@ function formatKRW(value) {
 }
 
 function formatPrice(value, currency) {
+  if (!Number.isFinite(value)) return '—';
   if (currency === 'USD') {
     return `$${Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
   return `${formatKRW(value)}원`;
+}
+
+// Quote information refers to retrieval time, not a promise of a live exchange trade.
+function quoteTime(value) {
+  if(!value)return '';
+  const d=new Date(value);
+  return Number.isFinite(+d)?d.toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})+' KST':'';
+}
+const FX_LABELS={recent:'일별 환율',stale:'오래된 환율',cached:'환율 갱신 실패 · 이전 값',unknown:'환율 기준시각 미확인',estimated:'환율 추정치',unsupported:'환산 불가',not_needed:'원화'};
+function quoteBadge(r){
+  const label={recent:'최근 조회',stale:'이전 시세',legacy:'조회시각 미확인',missing:'시세 없음 · 매입가 추정'}[r.quote_status]||'조회시각 미확인';
+  const status=r.quote_refresh_status==='error'?' · 갱신 실패':'';
+  const meta=[r.quote_source||'출처 미확인',r.quote_status==='legacy'?r.last_price_date:quoteTime(r.quote_fetched_at),r.quote_observed_at?'거래 '+quoteTime(r.quote_observed_at):r.quote_source==='한국투자증권'?'체결시각 미제공':''].filter(Boolean).join(' · ');
+  return '<span class="symbol-sub">'+escapeHtml(label+status)+'</span><span class="symbol-sub">'+escapeHtml(meta)+'</span>';
+}
+function fxBadge(r){
+  if(r.currency!=='USD')return '';
+  const details=[FX_LABELS[r.fx_status]||'환율 미확인',Number.isFinite(r.fx_rate)?formatPrice(r.fx_rate,'KRW')+'/USD':'',r.fx_source,quoteTime(r.fx_updated_at),r.cost_fx_estimated?'매입환율 미확인':''].filter(Boolean).join(' · ');
+  return '<span class="symbol-sub">'+escapeHtml(details)+'</span>';
+}
+function signedAmount(v){return Number.isFinite(v)?(v>0?'+':'')+formatKRW(v)+'원':'확인 불가';}
+function signedPercent(v){return Number.isFinite(v)?(v>0?'+':'')+v.toFixed(2)+'%':'—';}
+function profitClass(v){return Number.isFinite(v)&&v!==0?(v>0?'value-up':'value-down'):'';}
+function valuationText(r){return Number.isFinite(r.current_total_krw)?(r.valuation_estimated?'약 ':'')+formatKRW(r.current_total_krw)+'원':'환산 불가';}
+function profitHtml(r){
+  const text=Number.isFinite(r.profit_krw)?signedPercent(r.profit_rate_krw)+'<span class="profit-amount">'+signedAmount(r.profit_krw)+'</span>':'<span class="symbol-sub">원화손익 확인 불가</span>';
+  const local=r.currency==='USD'?'<span class="symbol-sub">USD '+signedPercent(r.profit_rate)+'</span>':'';
+  return text+local;
+}
+function groupMetrics(items){
+  const all=items.every(r=>Number.isFinite(r.profit_krw)&&Number.isFinite(r.cost_total_krw));
+  const val=items.reduce((s,r)=>s+(r.current_total_krw||0),0);
+  const cost=items.reduce((s,r)=>s+(r.cost_total_krw||0),0);
+  const profit=all?items.reduce((s,r)=>s+r.profit_krw,0):null;
+  const localCost=items.reduce((s,r)=>s+(r.cost_total||0),0);
+  const localProfit=items.every(r=>Number.isFinite(r.profit))?items.reduce((s,r)=>s+r.profit,0):null;
+  return {current_total_krw:val,valuation_estimated:items.some(r=>r.valuation_estimated),profit_krw:profit,
+    profit_rate_krw:all&&cost>0?100*profit/cost:null,
+    profit_rate:localProfit!==null&&localCost>0?100*localProfit/localCost:null,currency:items[0]?.currency};
 }
 
 // 사용자가 입력한 텍스트(계좌명, 종목명 등)를 화면에 그릴 때 스크립트가 실행되지 않도록 이스케이프합니다.
@@ -130,6 +170,7 @@ function renderTickerItem(elementId, info, formatValue, showChange = true) {
   }
 
   valueEl.textContent = formatValue(info.price);
+  if(info.fx_status){changeEl.textContent=FX_LABELS[info.fx_status]||'환율 미확인';changeEl.title=[info.source,quoteTime(info.updated_at),quoteTime(info.fetched_at)].filter(Boolean).join(' · ');return;}
 
   if (!showChange || info.change === undefined || info.change === null || Number.isNaN(Number(info.change))) {
     changeEl.textContent = '-';
@@ -283,16 +324,16 @@ async function loadSummary() {
     document.getElementById('realEstateValue').innerHTML =
       `${formatKRW(data.realEstate)}<span class="unit">원</span>`;
     document.getElementById('cryptoValue').innerHTML =
-      `${formatKRW(data.crypto)}<span class="unit">원</span>`;
+      `${data.crypto_estimated?'약 ':''}${formatKRW(data.crypto)}<span class="unit">원</span>`;
     document.getElementById('stockValue').innerHTML =
-      `${formatKRW(data.stock)}<span class="unit">원</span>`;
+      `${data.stock_estimated?'약 ':''}${formatKRW(data.stock)}<span class="unit">원</span>`;
 
     renderChangeBadge('cashChange', data.changes?.cash);
     renderChangeBadge('realEstateChange', data.changes?.realEstate);
     renderChangeBadge('cryptoChange', data.changes?.crypto);
     renderChangeBadge('stockChange', data.changes?.stock);
 
-    const fxWarning=document.getElementById('fxWarning');if(fxWarning){const notes=[];if(data.fx_estimated)notes.push('최신 환율을 아직 받지 못해 평가금액은 추정치입니다.');if(data.unsupported_currencies?.length)notes.push('미환산 통화: '+data.unsupported_currencies.join(', ')+' (합계에서 제외)');fxWarning.textContent=notes.join(' · ');fxWarning.hidden=!notes.length;}
+    const fxWarning=document.getElementById('fxWarning');if(fxWarning){const notes=[];if(data.fx_estimated)notes.push(FX_LABELS[data.fx?.status]||'환율 추정치');if(data.valuation_estimated)notes.push('일부 평가금액은 이전 시세 또는 매입가 추정치입니다.');if(data.missing_quote_count)notes.push('시세 미확인 '+data.missing_quote_count+'종목');if(data.stale_quote_count)notes.push('이전·갱신 실패 시세 '+data.stale_quote_count+'종목');if(data.unsupported_currencies?.length)notes.push('미환산 통화: '+data.unsupported_currencies.join(', ')+' (합계에서 제외)');fxWarning.textContent=notes.join(' · ');fxWarning.hidden=!notes.length;}
     renderAllocationChart(data);
   } catch (err) {
     console.error('요약 카드 로딩 실패:', err);
@@ -520,6 +561,10 @@ async function loadCryptoTable() {
     const res = await portfolioFetch(`${API_BASE}/holdings?type=crypto`);
     if (!res.ok) throw new Error('holdings(crypto) API 응답 오류');
     const rows = await res.json();
+    const metrics=groupMetrics(rows);
+    const totalEl=document.getElementById('cryptoSummaryTotal'),profitEl=document.getElementById('cryptoSummaryProfit');
+    if(totalEl)totalEl.textContent=valuationText(metrics);
+    if(profitEl){profitEl.textContent=rows.length===0?'보유 종목 없음':Number.isFinite(metrics.profit_krw)?signedAmount(metrics.profit_krw)+' ('+signedPercent(metrics.profit_rate_krw)+')':'손익 확인 불가';profitEl.className='stat-subvalue '+profitClass(metrics.profit_krw);}
 
     cryptoRowCache = {};
     rows.forEach((r) => {
@@ -534,9 +579,9 @@ async function loadCryptoTable() {
     tbody.innerHTML = rows
       .map(
         (r) => `<tr>
-          <td>${escapeHtml(r.name)}</td>
+          <td>${escapeHtml(r.name)}<span class="symbol-sub">${escapeHtml(r.symbol)} · ${formatPrice(r.current_price,r.currency)}</span>${quoteBadge(r)}</td>
           <td>${escapeHtml(r.currency)}</td>
-          <td>${formatKRW(r.current_total_krw)}</td>
+          <td>${valuationText(r)}<span class="${profitClass(r.profit_krw)}">${profitHtml(r)}</span></td>
           <td class="action-cell">
             <button class="btn btn-sm btn-ghost" onclick="openStockDetailChart(cryptoRowCache[${r.id}])">차트</button>
             <button class="btn btn-sm btn-primary" onclick="openSellForm(cryptoRowCache[${r.id}])">매도</button>
@@ -590,8 +635,8 @@ async function loadHoldingsTable(filters = {}) {
     // (예: TIGER 미국S&P500을 3개 계좌에 나눠 갖고 있어도 목록에는 1줄만 표시)
     const groupsBySymbol = Object.create(null);
     rows.forEach((r) => {
-      if (!groupsBySymbol[r.symbol]) {
-        groupsBySymbol[r.symbol] = {
+      if (!groupsBySymbol[r.asset_type+':'+r.symbol+':'+r.currency]) {
+        groupsBySymbol[r.asset_type+':'+r.symbol+':'+r.currency] = {
           symbol: r.symbol,
           name: r.name,
           currency: r.currency,
@@ -602,10 +647,10 @@ async function loadHoldingsTable(filters = {}) {
           items: [],
         };
       }
-      const g = groupsBySymbol[r.symbol];
+      const g = groupsBySymbol[r.asset_type+':'+r.symbol+':'+r.currency];
       g.quantity += r.quantity;
       g.current_total_krw += r.current_total_krw;
-      g.profit_krw += r.profit_krw;
+      g.profit_krw += r.profit_krw||0;
       g.items.push(r);
     });
 
@@ -622,38 +667,28 @@ async function loadHoldingsTable(filters = {}) {
         // 계좌가 하나뿐인 종목은 기존과 동일하게 한 줄로만 표시
         if (g.items.length === 1) {
           const r = g.items[0];
-          const profitClass = r.profit_rate >= 0 ? 'value-up' : 'value-down';
-          const sign = r.profit_rate >= 0 ? '+' : '';
+          const pnlClass=profitClass(r.profit_krw);
           return `<tr>
             <td>${escapeHtml(r.name)}<span class="symbol-sub">${escapeHtml(r.symbol)}${r.institution ? ' · ' + escapeHtml(r.institution) : ''}</span></td>
-            <td class="${profitClass}">
-              ${sign}${r.profit_rate}%
-              <span class="profit-amount">${sign}${formatKRW(r.profit_krw)}원</span>
-            </td>
-            <td>${formatPrice(r.current_price, r.currency)}</td>
-            <td>${formatKRW(r.current_total_krw)}원</td>
+            <td class="${pnlClass}">${profitHtml(r)}${fxBadge(r)}</td>
+            <td>${formatPrice(r.current_price,r.currency)}${quoteBadge(r)}</td>
+            <td>${valuationText(r)}</td>
             <td>${r.quantity.toLocaleString('ko-KR')}주</td>
             <td class="action-cell">${buildActionCell(r)}</td>
           </tr>`;
         }
 
         // 계좌가 여러 개인 종목은 합산된 요약 행 + 클릭 시 펼쳐지는 계좌별 상세 행으로 표시
-        const groupKey = `hg_${g.symbol}`.replace(/[^a-zA-Z0-9_]/g, '_');
-        const costBasis = g.current_total_krw - g.profit_krw;
-        const groupProfitRate = costBasis !== 0 ? (g.profit_krw / costBasis) * 100 : 0;
-        const profitClass = groupProfitRate >= 0 ? 'value-up' : 'value-down';
-        const sign = groupProfitRate >= 0 ? '+' : '';
+        const groupKey = `hg_${g.items[0].asset_type}_${g.symbol}_${g.currency}`.replace(/[^a-zA-Z0-9_]/g, '_');
+        const metrics=groupMetrics(g.items);
 
         const headerRow = `<tr class="holding-group-row" onclick="toggleHoldingGroup('${groupKey}')">
           <td>
             <span class="group-arrow" data-group="${groupKey}">▶</span>${escapeHtml(g.name)}<span class="symbol-sub">${escapeHtml(g.symbol)} · ${g.items.length}개 계좌</span>
           </td>
-          <td class="${profitClass}">
-            ${sign}${groupProfitRate.toFixed(2)}%
-            <span class="profit-amount">${sign}${formatKRW(g.profit_krw)}원</span>
-          </td>
-          <td>${formatPrice(g.current_price, g.currency)}</td>
-          <td>${formatKRW(g.current_total_krw)}원</td>
+          <td class="${profitClass(metrics.profit_krw)}">${profitHtml(metrics)}${fxBadge(g.items[0])}</td>
+          <td>${formatPrice(g.current_price,g.currency)}${quoteBadge(g.items[0])}</td>
+          <td>${valuationText(metrics)}</td>
           <td>${g.quantity.toLocaleString('ko-KR')}주</td>
           <td class="action-cell">
             <button class="btn btn-sm btn-ghost" onclick="event.stopPropagation(); openStockDetailChart(holdingsRowCache[${g.items[0].id}])">차트</button>
@@ -662,16 +697,12 @@ async function loadHoldingsTable(filters = {}) {
 
         const subRows = g.items
           .map((r) => {
-            const profitClass = r.profit_rate >= 0 ? 'value-up' : 'value-down';
-            const sign = r.profit_rate >= 0 ? '+' : '';
+            const pnlClass=profitClass(r.profit_krw);
             return `<tr class="holding-subrow hidden" data-group="${groupKey}">
               <td class="subrow-indent">${escapeHtml(r.institution || '-')}</td>
-              <td class="${profitClass}">
-                ${sign}${r.profit_rate}%
-                <span class="profit-amount">${sign}${formatKRW(r.profit_krw)}원</span>
-              </td>
-              <td>${formatPrice(r.current_price, r.currency)}</td>
-              <td>${formatKRW(r.current_total_krw)}원</td>
+              <td class="${pnlClass}">${profitHtml(r)}${fxBadge(r)}</td>
+              <td>${formatPrice(r.current_price,r.currency)}${quoteBadge(r)}</td>
+              <td>${valuationText(r)}</td>
               <td>${r.quantity.toLocaleString('ko-KR')}주</td>
               <td class="action-cell">${buildActionCell(r)}</td>
             </tr>`;
@@ -790,6 +821,31 @@ async function loadStockGrowthChart(days = 365) {
   }
 }
 
+let cryptoGrowthChartInstance=null;
+async function loadCryptoGrowthChart(days=365){
+  const ctx=document.getElementById('cryptoGrowthChart');if(!ctx)return;
+  try{
+    const res=await portfolioFetch(API_BASE+'/net-worth-history?days='+encodeURIComponent(days));if(!res.ok)throw Error('history');
+    const rows=await res.json();
+    if(cryptoGrowthChartInstance)cryptoGrowthChartInstance.destroy();
+    cryptoGrowthChartInstance=new Chart(ctx,{type:'line',data:{labels:rows.map(r=>r.snapshot_date),datasets:[{label:'코인 평가금액 (손익률 아님)',data:rows.map(r=>r.crypto_total??null),borderColor:'#22d3ee',backgroundColor:'rgba(34,211,238,0.16)',fill:true,tension:.2,pointRadius:2}]},options:{responsive:true,maintainAspectRatio:false,scales:{x:{ticks:{color:'#9a9aa8',maxTicksLimit:10},grid:{display:false}},y:{ticks:{color:'#9a9aa8'},grid:{color:'#262633'}}},plugins:{tooltip:{callbacks:{label:context=>Number.isFinite(context.raw)?formatKRW(context.raw)+'원':'기록 없음'}},legend:{labels:{color:'#f5f5f7'}}}}});
+  }catch(err){console.error('코인 평가금액 로딩 실패',err);}
+}
+async function loadCryptoRealizedPnl(){
+ const el=document.getElementById('cryptoRealizedPnlValue'),select=document.getElementById('cryptoRealizedPnlYearSelect');if(!el)return;
+ try{const res=await portfolioFetch(API_BASE+'/holdings/realized-pnl?market=crypto&year='+encodeURIComponent(select?.value||new Date().getFullYear()));if(!res.ok)throw Error('pnl');
+ const data=await res.json(),known=data.trade_count>data.unresolved_count;
+ el.textContent=known?signedAmount(data.realized_pnl)+(data.unresolved_count?' · 손익 기록 부족 '+data.unresolved_count+'건':''):'손익 기록 부족';el.className='stat-value '+(known?profitClass(data.realized_pnl):'');
+ }catch{el.textContent='손익 조회 실패';}
+}
+async function loadCryptoRealizedPnlYears(){
+ const select=document.getElementById('cryptoRealizedPnlYearSelect');if(!select)return;
+ const selected=select.value,year=String(new Date().getFullYear());
+ try {const res=await portfolioFetch(API_BASE+'/transactions/sell-years');const years=res.ok?await res.json():[];const values=[...new Set([year,...years.map(String)])].filter(v=>/^\d{4}$/.test(v)).sort().reverse();select.innerHTML=values.map(y=>'<option value="'+y+'">'+y+'년</option>').join('');if(values.includes(selected))select.value=selected;}
+ catch{select.innerHTML='<option value="'+year+'">'+year+'년</option>';}
+ await loadCryptoRealizedPnl();
+}
+
 async function loadRealizedPnl(filters = {}) {
   try {
     const { market = 'all' } = filters;
@@ -829,11 +885,10 @@ async function loadStockSummary(filters = {}) {
     if (!res.ok) throw new Error('stock-summary API 응답 오류');
     const data = await res.json();
 
-    document.getElementById('stockSummaryTotal').textContent = `${formatKRW(data.current_total)}원`;
+    document.getElementById('stockSummaryTotal').textContent = `${data.valuation_estimated?'약 ':''}${formatKRW(data.current_total)}원`;
     const profitEl = document.getElementById('stockSummaryProfit');
-    const sign = data.profit >= 0 ? '+' : '';
-    profitEl.textContent = `${sign}${formatKRW(data.profit)}원 (${sign}${data.profit_rate}%)`;
-    profitEl.className = `stat-subvalue ${data.profit >= 0 ? 'value-up' : 'value-down'}`;
+    profitEl.textContent=Number.isFinite(data.profit)?signedAmount(data.profit)+' ('+signedPercent(data.profit_rate)+')':'손익 확인 불가 ('+(data.unresolved_count||0)+'종목)';
+    profitEl.className='stat-subvalue '+profitClass(data.profit);
   } catch (err) {
     console.error('주식 총보유현황 로딩 실패:', err);
   }
@@ -886,12 +941,15 @@ function setupFilterListeners() {
    전체 데이터 갱신 (추가/수정/삭제 후 호출)
 --------------------------------------------------------- */
 async function refreshAll() {
+  window.PortfolioWealth?.refresh();
   loadSummary();
   loadCashTable();
   loadRealEstateTable();
   loadCryptoTable();
   loadNetWorthHistory(Number(document.getElementById('growthRangeSelect').value));
   loadStockGrowthChart(Number(document.getElementById('stockGrowthRangeSelect').value));
+  loadCryptoGrowthChart(Number(document.getElementById('cryptoGrowthRangeSelect')?.value||365));
+  loadCryptoRealizedPnlYears();
   await loadInstitutionOptions();
   reloadFilteredSections();
 
@@ -1339,7 +1397,7 @@ function openSellForm(row) {
     </div>
     <div class="form-field">
       <label>매도 단가 (${escapeHtml(row.currency)})</label>
-      <input name="price" type="number" step="any" required value="${escapeHtml(row.current_price)}">
+      <input name="price" type="number" step="any" required value="${row.quote_status==='recent'&&row.quote_refresh_status!=='error'?escapeHtml(row.current_price):''}" placeholder="실제 매도 단가 입력">
     </div>
     <div class="form-field">
       <label>매도 일자</label>
@@ -1642,11 +1700,12 @@ async function refreshLivePrices() {
     const res = await requireSaved(await portfolioFetch(`${API_BASE}/holdings/refresh-prices`, { method: 'POST' }));
     const data = await res.json();
 
-    renderRefreshResults(data.results);
+    renderRefreshResults(data.results||[]);
 
-    const now = new Date();
-    document.getElementById('lastRefreshedAt').textContent =
-      `마지막 새로고침: ${now.toLocaleString('ko-KR')}`;
+    const succeeded=data.results.filter(r=>r.status==='ok').length;
+    const failedCount=data.results.length-succeeded;
+    const outcome=data.results.length===0?'조회할 종목 없음':succeeded===0?'갱신 실패':failedCount?'일부 성공':'갱신 성공';
+    document.getElementById('lastRefreshedAt').textContent=outcome+' · 성공 '+succeeded+' / 실패 '+failedCount+' · '+quoteTime(data.completed_at||data.updated_at)+(data.fx?' · '+(FX_LABELS[data.fx.status]||'환율 미확인'):'');
 
     const failed = data.results.filter((r) => r.status === 'error');
     if (failed.length > 0) {
@@ -1656,7 +1715,8 @@ async function refreshLivePrices() {
     await refreshAll();
   } catch (err) {
     console.error('시세 새로고침 실패:', err);
-    alert('시세 새로고침 중 오류가 발생했습니다. 콘솔을 확인해주세요.');
+    document.getElementById('lastRefreshedAt').textContent='갱신 실패 · 이전 가격 유지';
+    alert('시세 새로고침에 실패했습니다. 이전 가격을 유지합니다.');
   } finally {
     btn.textContent = originalText;
     btn.disabled = false;
@@ -1680,7 +1740,7 @@ function renderRefreshResults(results) {
           <td>${escapeHtml(r.name)}</td>
           <td>${escapeHtml(r.symbol)}</td>
           <td>${formatPrice(r.price, r.currency)}</td>
-          <td class="value-up">성공</td>
+          <td class="value-up">성공<span class="symbol-sub">${escapeHtml(r.source||'')} · ${escapeHtml(quoteTime(r.fetched_at))}</span></td>
         </tr>`;
       }
       return `<tr>
@@ -1713,6 +1773,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   document.getElementById('shareBtn').addEventListener('click', openShareModal);
   if(!(await loadPortfolioSwitcher(user))) return;
+  window.PortfolioWealth?.init({ownerId:activePortfolioOwnerId,canEdit:!document.getElementById('portfolioSwitchSelect').selectedOptions[0]?.textContent.includes('(읽기 전용)')});
 
   loadMarketTicker();
   loadEconomicCalendar();
@@ -1725,6 +1786,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   loadRealEstateTable();
   loadCryptoTable();
   loadStockGrowthChart();
+  loadCryptoGrowthChart();
+  loadCryptoRealizedPnlYears();
+  document.getElementById('cryptoGrowthRangeSelect')?.addEventListener('change',e=>loadCryptoGrowthChart(Number(e.target.value)));
+  document.getElementById('cryptoRealizedPnlYearSelect')?.addEventListener('change',loadCryptoRealizedPnl);
 
   await loadInstitutionOptions();
   await loadRealizedPnlYears();

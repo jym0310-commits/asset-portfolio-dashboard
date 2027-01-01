@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { db } = require('../db');
 const { toKRW } = require('../config');
-const { getLastUpdatedAt }=require('../services/exchangeRateService');
+const { getQuoteForHolding,evaluateHolding,getFxStatus }=require('../services/quoteQuality');
 const { requireAuth } = require('../middleware/requireAuth');
 const { resolveOwner } = require('../middleware/resolveOwner');
 
@@ -29,29 +29,19 @@ router.get('/', (req, res) => {
   let cryptoTotal = 0;
   let stockTotal = 0;
 
-  holdings.forEach((h) => {
-    const latest = db
-      .prepare(
-        `SELECT close_price FROM price_history
-         WHERE symbol = ? AND asset_type = ?
-         ORDER BY date DESC LIMIT 1`
-      )
-      .get(h.symbol, h.asset_type);
-    const currentPrice = latest ? latest.close_price : h.avg_price;
-    const valueInOriginalCurrency = currentPrice * h.quantity;
-    const valueInKRW = toKRW(valueInOriginalCurrency, h.currency);
-
-    if (h.asset_type === 'crypto') {
-      cryptoTotal += valueInKRW;
-    } else {
-      stockTotal += valueInKRW;
-    }
-  });
+  const now=Date.now(),fx=getFxStatus(now);
+  const evaluated=holdings.map(h=>({...h,...evaluateHolding(h,getQuoteForHolding(h,now),fx)})).filter(h=>h.quantity>0);
+  let stockEstimated=false,cryptoEstimated=false;
+  for(const h of evaluated){
+    const value=h.current_total_krw||0;
+    if(h.asset_type==='crypto'){cryptoTotal+=value;cryptoEstimated||=h.valuation_estimated;}
+    else{stockTotal+=value;stockEstimated||=h.valuation_estimated;}
+  }
 
   const total = cash + realEstate + insurance + cryptoTotal + stockTotal;
   const currencies=[];for(const table of ['cash_accounts','real_estates','insurances','holdings'])currencies.push(...db.prepare('SELECT DISTINCT currency FROM '+table+' WHERE user_id=?').all(userId).map(r=>String(r.currency).trim().toUpperCase()));
   const unsupported=[...new Set(currencies.filter(c=>!['KRW','USD'].includes(c)))];
-  const fxEst=currencies.includes('USD')&&!getLastUpdatedAt();
+  const fxEst=currencies.includes('USD')&&fx.status!=='recent';
 
   const baseline = db
     .prepare(
@@ -67,9 +57,13 @@ router.get('/', (req, res) => {
   const stockChange = computeChange(stockTotal, baseline?.stock_total);
   const insuranceChange = computeChange(insurance, baseline?.insurance_total);
   const totalChange = computeChange(total, baseline?.total);
+  const uncertain={change:null,changeRate:null};
+  const valuationEstimated=stockEstimated||cryptoEstimated||fxEst||unsupported.length>0;
 
   res.json({
-    unsupported_currencies:unsupported, fx_estimated:fxEst,
+    unsupported_currencies:unsupported, fx_estimated:fxEst, valuation_estimated:valuationEstimated,
+    missing_quote_count:evaluated.filter(h=>h.quote_status==='missing').length, stale_quote_count:evaluated.filter(h=>h.quote_status==='stale'||h.quote_status==='legacy'||h.quote_refresh_status==='error').length,
+    fx, stock_estimated:stockEstimated, crypto_estimated:cryptoEstimated,
     cash: Math.round(cash),
     realEstate: Math.round(realEstate),
     crypto: Math.round(cryptoTotal),
@@ -78,12 +72,12 @@ router.get('/', (req, res) => {
     total: Math.round(total),
     baseline_date: baseline ? baseline.snapshot_date : null,
     changes: {
-      cash: cashChange,
-      realEstate: realEstateChange,
-      crypto: cryptoChange,
-      stock: stockChange,
-      insurance: insuranceChange,
-      total: totalChange,
+      cash: fxEst?uncertain:cashChange,
+      realEstate: fxEst?uncertain:realEstateChange,
+      crypto: cryptoEstimated?uncertain:cryptoChange,
+      stock: stockEstimated?uncertain:stockChange,
+      insurance: fxEst?uncertain:insuranceChange,
+      total: valuationEstimated?uncertain:totalChange,
     },
   });
 });

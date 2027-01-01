@@ -1,28 +1,20 @@
-// Upbit 시세(Ticker) 조회 - 공개 API라 별도 인증키 없이 사용 가능
-const UPBIT_TICKER_URL = 'https://api.upbit.com/v1/ticker';
-
-// markets: ['KRW-BTC', 'KRW-ETH', ...] 형태의 배열
-// 반환: { 'KRW-BTC': 91234000, 'KRW-ETH': ... } 형태의 맵
-async function getTickerPrices(markets) {
-  if (!markets || markets.length === 0) {
-    return {};
+// Upbit public ticker. Preserve the numeric price-map interface for other callers.
+const UPBIT_TICKER_URL='https://api.upbit.com/v1/ticker';
+async function getTickerQuotes(markets) {
+  if(!markets?.length)return {};
+  const res=await fetch(`${UPBIT_TICKER_URL}?markets=${markets.map(encodeURIComponent).join(',')}`);
+  if(!res.ok)throw new Error(`Upbit 시세 조회 실패 (${res.status})`);
+  const data=await res.json(), result=Object.create(null);
+  if(!Array.isArray(data))throw new Error('Upbit 시세 응답 형식이 올바르지 않습니다.');
+  for(const item of data){
+    const price=item.trade_price, stamp=item.trade_timestamp;
+    if(typeof price!=='number'||!Number.isFinite(price)||price<=0)continue;
+    const observed_at=typeof stamp==='number'&&Number.isFinite(stamp)&&stamp>0&&stamp<Date.now()+60000?new Date(stamp).toISOString():null;
+    result[item.market]={price,observed_at};
   }
-
-  const url = `${UPBIT_TICKER_URL}?markets=${markets.join(',')}`;
-  const res = await fetch(url);
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Upbit 시세 조회 실패 (${res.status}): ${text}`);
-  }
-
-  const data = await res.json();
-  const priceMap = {};
-  data.forEach((item) => {
-    priceMap[item.market] = item.trade_price;
-  });
-
-  return priceMap;
+  return result;
 }
-
-module.exports = { getTickerPrices };
+async function getTickerPrices(markets){
+  return Object.fromEntries(Object.entries(await getTickerQuotes(markets)).map(([symbol,q])=>[symbol,q.price]));
+}
+module.exports={getTickerPrices,getTickerQuotes};
