@@ -30,6 +30,7 @@
   <meta name="apple-mobile-web-app-title" content="포트폴리오노트" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/wealth-dashboard.css?v=1" />
+  <link rel="stylesheet" href="css/wealth-month-picker.css?v=1" />
   <script src="js/vendor/chart.umd.js"></script>
 </head>
 <body>
@@ -121,7 +122,15 @@
     </details>
     <div class="wn-section-heading wn-month-heading">
       <div><h2>월간 자산 결산</h2><p>순저축·투자손익·환율 등의 영향을 따로 기록합니다.</p></div>
-      <label for="wealthMonth" class="wn-month-label">결산 기준 월 <input id="wealthMonth" type="month" class="wn-input" required></label>
+      <div class="wn-month-label" role="group" aria-labelledby="wealthMonthLabel">
+        <span id="wealthMonthLabel">결산 기준 월</span>
+        <input id="wealthMonth" type="hidden">
+        <button type="button" id="wealthMonthButton" class="wn-month-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="wealthMonthPicker" aria-labelledby="wealthMonthLabel wealthMonthButtonText" disabled>
+          <svg class="wn-month-trigger-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 10h18M7 14h2m3 0h2m3 0h1M7 17h2m3 0h2"/></svg>
+          <span id="wealthMonthButtonText">월 선택</span>
+          <svg class="wn-month-trigger-chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg>
+        </button>
+      </div>
     </div>
     <article class="wn-card wn-recon-card">
       <div class="wn-card-head"><h3>순자산 변동</h3><span id="wealthMonthStatus" class="wn-badge">조회 중…</span></div>
@@ -168,6 +177,31 @@
       </div>
     </article>
   </section>
+
+  <dialog id="wealthMonthPicker" class="wn-month-dialog" aria-labelledby="wealthMonthPickerTitle">
+    <div class="wn-month-panel">
+      <div class="wn-month-dialog-head">
+        <div><h2 id="wealthMonthPickerTitle">결산 기준 월</h2><p>확인할 연도와 월을 선택하세요.</p></div>
+        <button type="button" id="wealthMonthPickerClose" class="wn-month-icon-button" aria-label="월 선택 닫기">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="wn-month-year-row">
+        <button type="button" id="wealthMonthPrevYear" class="wn-month-icon-button" aria-label="이전 연도">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+        </button>
+        <span id="wealthMonthPickerYear" aria-live="polite"></span>
+        <button type="button" id="wealthMonthNextYear" class="wn-month-icon-button" aria-label="다음 연도">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+        </button>
+      </div>
+      <div id="wealthMonthGrid" class="wn-month-grid" role="group" aria-label="월 선택"></div>
+      <div class="wn-month-footer">
+        <span id="wealthMonthPickerHint" class="wn-month-picker-hint">선택할 수 있는 월만 활성화됩니다.</span>
+        <button type="button" id="wealthMonthCurrent" class="wn-month-current">이번 달</button>
+      </div>
+    </div>
+  </dialog>
   <dialog id="wealthDebtDialog" class="wn-dialog" aria-labelledby="wealthDebtDialogTitle">
     <form id="wealthDebtForm" novalidate class="wn-dialog-form">
       <div class="wn-dialog-head"><h2 id="wealthDebtDialogTitle">부채 기록</h2><button type="button" id="wealthDebtCancel" class="wn-button wn-secondary">취소</button></div>
@@ -506,6 +540,7 @@
   <script src="js/auth.js"></script>
   <script src="js/main.js"></script>
   <script src="js/wealth-dashboard.js?v=1"></script>
+  <script src="js/wealth-month-picker.js?v=1"></script>
   <script src="js/oauth.js"></script>
   <script src="js/pwa.js"></script>
 </body>
