@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { db } = require('../db');
+const {markHoldingManual}=require('../services/automaticAccounting');
 const { getQuoteForHolding, evaluateHolding, getFxStatus } = require('../services/quoteQuality');
 const { refreshAllPrices, snapshotNetWorth } = require('../services/priceRefreshService');
 const { requireAuth } = require('../middleware/requireAuth');
@@ -219,6 +220,7 @@ router.put('/:id', (req, res) => {
         h.id,
         req.ownerId
       );
+      if(changed)markHoldingManual(req.ownerId);
       snapshotNetWorth(req.ownerId);
     })();
     return res.json({ updated: true });
@@ -238,6 +240,7 @@ router.delete('/:id', (req, res) => {
         req.ownerId
       );
       db.prepare('DELETE FROM holdings WHERE id=? AND user_id=?').run(h.id, req.ownerId);
+      markHoldingManual(req.ownerId);
       snapshotNetWorth(req.ownerId);
     })();
     return res.json({ deleted: true });
