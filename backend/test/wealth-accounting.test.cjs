@@ -162,6 +162,28 @@ test('wealth accounting: KST, recorded debts, immutable reconciliation, real own
     assert.equal(unsupported.asset_total_krw,null);
     assert.equal(unsupported.net_assets_krw,null);
     assert.deepEqual(unsupported.unsupported_currencies,['EUR']);
+    // Loan terms are additive per observation; legacy rows and manual override keep their meaning.
+    const legacyLoan=db.prepare("INSERT INTO liabilities(user_id,name,kind) VALUES (?,'old loan','fixture')").run(C).lastInsertRowid;
+    const originalObservation=db.prepare("INSERT INTO liability_observations(liability_id,as_of,balance_krw,already_in_assets) VALUES (?,'2020-01-01',1200000,0)").run(legacyLoan).lastInsertRowid;
+    const before=db.prepare("SELECT * FROM liability_observations WHERE id=?").get(originalObservation);
+    const legacy=(await req('/liabilities',C,C)).data.items.find(x=>x.id===legacyLoan);
+    assert.equal(legacy.annual_rate_percent,null);assert.equal(legacy.loan_schedule.status,'unknown');
+    const terms={name:'old loan',kind:'fixture',as_of:'2020-01-31',balance_krw:1200000,principal_krw:1200000,monthly_payment_krw:null,already_in_assets:false,annual_rate_percent:12,maturity_date:'2021-01-31',repayment_method:'equal_principal'};
+    assert.equal((await req('/liabilities/'+legacyLoan,C,C,'PUT',{...terms,annual_rate_percent:-1})).status,400);
+    assert.equal((await req('/liabilities/'+legacyLoan,C,C,'PUT',{...terms,maturity_date:'2021-02-30'})).status,400);
+    assert.equal((await req('/liabilities/'+legacyLoan,C,C,'PUT',{...terms,monthly_payment_krw:100,actual_principal_krw:90,actual_interest_krw:9})).status,400);
+    const scheduled=await req('/liabilities/'+legacyLoan,C,C,'PUT',terms,'loan-scheduled-2027');
+    assert.equal(scheduled.status,200);assert.equal(scheduled.data.loan_schedule.next.payment_krw,112000);
+    assert.equal((await req('/liabilities?as_of=2020-01-31',C,C)).data.effective_monthly_payment_krw,112000);
+    assert.equal((await req('/liabilities?as_of=2020-01-31',C,C)).data.items[0].balance_krw,1200000);
+    const override=await req('/liabilities/'+legacyLoan,C,C,'PUT',{...terms,as_of:'2020-02-01',monthly_payment_krw:111000,actual_principal_krw:99000,actual_interest_krw:12000});
+    assert.equal(override.status,200);assert.equal(override.data.payment_source,'recorded');assert.equal(override.data.effective_monthly_payment_krw,111000);
+    assert.equal((await req('/liabilities/'+legacyLoan+'/history',C,C)).data.items[0].actual_interest_krw,12000);
+    assert.deepEqual(db.prepare("SELECT * FROM liability_observations WHERE id=?").get(originalObservation),before);
+    assert.equal((await req('/liabilities/'+legacyLoan,A,A,'PUT',terms)).status,404);
+    db.prepare("INSERT INTO portfolio_shares(owner_user_id,shared_with_user_id,permission) VALUES (?,?,'view')").run(C,A);
+    assert.equal((await req('/liabilities/'+legacyLoan+'/history',A,C)).status,200);
+    assert.equal((await req('/liabilities/'+legacyLoan,A,C,'PUT',terms)).status,403);
     assert.deepEqual(db.prepare('SELECT * FROM transactions ORDER BY id').all(),oldTrades);
     assert.deepEqual(db.prepare('SELECT * FROM net_worth_snapshots ORDER BY id').all(),oldSnapshots);
   }finally{
