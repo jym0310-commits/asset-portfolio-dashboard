@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { db } = require('../db');
+const { linkedAccount }=require('../services/tradeSettlement');
 const { snapshotNetWorth } = require('../services/priceRefreshService');
 const { requireAuth } = require('../middleware/requireAuth');
 const { resolveOwner } = require('../middleware/resolveOwner');
@@ -65,6 +66,7 @@ router.put('/:id', (req, res) => {
     withMutation(req,'cash-update-'+req.params.id,()=>{
       const before=readAccount(req.ownerId,req.params.id);
       if(!before)throw problem('HOLDING_NOT_FOUND',404);
+      if(before.currency!==b.currency&&linkedAccount(req.ownerId,before.id))throw problem('SETTLEMENT_CASH_LINKED');
       const result = db
         .prepare(
           "UPDATE cash_accounts SET account_name=?,institution=?,currency=?,balance=?,updated_at=datetime('now') WHERE id=? AND user_id=?"
@@ -92,6 +94,7 @@ router.delete('/:id', (req, res) => {
     withMutation(req,'cash-delete-'+req.params.id,()=>{
       const before=readAccount(req.ownerId,req.params.id);
       if(!before)throw problem('HOLDING_NOT_FOUND',404);
+      if(linkedAccount(req.ownerId,before.id))throw problem('SETTLEMENT_CASH_LINKED');
       const result = db
         .prepare('DELETE FROM cash_accounts WHERE id=? AND user_id=?')
         .run(req.params.id, req.ownerId);

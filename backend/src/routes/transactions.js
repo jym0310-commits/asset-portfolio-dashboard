@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { db } = require('../db');
+const {accountChoice,attachTrade,validateLink,editTrade,deleteTrade}=require('../services/tradeSettlement');
 const {
   problem,
   parseTrade,
@@ -19,7 +20,8 @@ router.use(requireAuth, resolveOwner, validatePortfolioDates);
 // POST /api/transactions/sell - 매도 등록 (실현손익 계산 + 보유수량 차감)
 router.post('/sell', (req, res) => {
   try {
-    const { holding_id, quantity, price, trade_date, fx_rate } = req.body;
+    const {holding_id,quantity,price,trade_date,fx_rate,cash_account_id}=req.body;
+    const settlementAccount=accountChoice(cash_account_id);
     const t = parseTrade(quantity, price, trade_date);
     const out = withMutation(req, 'holding-sell', () => {
       const h = db
@@ -46,8 +48,10 @@ router.post('/sell', (req, res) => {
       db.prepare(
         "UPDATE holdings SET quantity=?,updated_at=datetime('now') WHERE id=? AND user_id=?"
       ).run(remaining, h.id, req.ownerId);
+      const settlement=attachTrade(req,result.lastInsertRowid,settlementAccount,h.currency,'sell',qty,t.price);
       snapshotNetWorth(req.ownerId);
       return {
+        settlement,
         id: result.lastInsertRowid,
         realized_pnl: pnl,
         remaining_quantity: remaining,
@@ -69,10 +73,13 @@ router.get('/', (req, res) => {
   // 아직 연결 안 된 예전 거래내역들을 다시 한번 자동 연결 시도합니다.
 
   let query = `
-    SELECT t.*, h.name AS holding_name, h.institution AS holding_institution
+    SELECT t.*, h.name AS holding_name, h.institution AS holding_institution,
+      l.account_id AS cash_account_id,l.currency AS settlement_currency,l.settlement_delta,a.account_name AS cash_account_name
     FROM transactions t
     LEFT JOIN holdings h
       ON h.id = t.holding_id AND h.user_id = t.user_id
+    LEFT JOIN trade_cash_links l ON l.transaction_id=t.id AND l.user_id=t.user_id
+    LEFT JOIN cash_accounts a ON a.id=l.account_id AND a.user_id=l.user_id
     WHERE t.user_id = ?
   `;
   const params = [req.ownerId];
@@ -102,7 +109,7 @@ router.put('/:id', (req, res) => {
   try {
     const { quantity, price, trade_date, fx_rate } = req.body;
     const t = parseTrade(quantity, price, trade_date);
-    db.transaction(() => {
+    const result=withMutation(req,'transaction-edit-'+req.params.id,()=>{
       const old = db
         .prepare('SELECT * FROM transactions WHERE id=? AND user_id=?')
         .get(req.params.id, req.ownerId);
@@ -123,6 +130,7 @@ router.put('/:id', (req, res) => {
         : old.asset_type === 'overseas_stock'
           ? 'USD'
           : 'KRW';
+      const link=validateLink(req,old,currency,context);
       const rate =
         provided || t.trade_date !== old.trade_date
           ? tradeRate(currency, t.trade_date, fx_rate)
@@ -130,30 +138,32 @@ router.put('/:id', (req, res) => {
       db.prepare(
         'UPDATE transactions SET quantity=?,price=?,trade_date=?,fx_rate=? WHERE id=? AND user_id=?'
       ).run(t.quantity, t.price, t.trade_date, rate, old.id, req.ownerId);
+      const settlement=editTrade(req,link,old,t);
       if (context) recalcHolding(old.holding_id, req.ownerId, context);
       snapshotNetWorth(req.ownerId);
-    })();
-    return res.json({ updated: true });
+      return {updated:true,settlement};
+    });
+    return res.json(result);
   } catch (err) {
     return fail(res, err);
   }
 });
-router.delete('/:id', (req, res) => {
-  try {
-    db.transaction(() => {
-      const old = db
-        .prepare('SELECT * FROM transactions WHERE id=? AND user_id=?')
-        .get(req.params.id, req.ownerId);
-      if (!old) throw problem('TRANSACTION_NOT_FOUND', 404);
-      const context = old.holding_id ? beforeLedger(old.holding_id, req.ownerId) : null;
-      db.prepare('DELETE FROM transactions WHERE id=? AND user_id=?').run(old.id, req.ownerId);
-      if (context) recalcHolding(old.holding_id, req.ownerId, context);
+router.delete('/:id',(req,res)=>{
+  try{
+    const result=withMutation(req,'transaction-delete-'+req.params.id,()=>{
+      const old=db.prepare('SELECT * FROM transactions WHERE id=? AND user_id=?').get(req.params.id,req.ownerId);
+      if(!old)throw problem('TRANSACTION_NOT_FOUND',404);
+      const context=old.holding_id?beforeLedger(old.holding_id,req.ownerId):null;
+      const currency=context?.h.currency||(old.asset_type==='overseas_stock'?'USD':'KRW');
+      const link=validateLink(req,old,currency,context);
+      const settlement=deleteTrade(req,link);
+      db.prepare('DELETE FROM transactions WHERE id=? AND user_id=?').run(old.id,req.ownerId);
+      if(context)recalcHolding(old.holding_id,req.ownerId,context);
       snapshotNetWorth(req.ownerId);
-    })();
-    return res.json({ deleted: true });
-  } catch (err) {
-    return fail(res, err);
-  }
+      return {deleted:true,settlement};
+    });
+    return res.json(result);
+  }catch(err){return fail(res,err);}
 });
 
 // GET /api/transactions/sell-years - 매도 실현손익 드롭다운용 연도 목록 (내 매도기록이 있는 연도 + 올해)

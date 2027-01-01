@@ -233,3 +233,30 @@ CREATE TABLE IF NOT EXISTS monthly_automatic_closures (
  payload_json TEXT NOT NULL,
  PRIMARY KEY(user_id,month)
 );
+
+-- Optional book-entry trade settlement. No retroactive migration of existing transactions.
+CREATE TABLE IF NOT EXISTS trade_cash_links (
+  transaction_id INTEGER PRIMARY KEY REFERENCES transactions(id) ON DELETE RESTRICT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  account_id INTEGER NOT NULL REFERENCES cash_accounts(id) ON DELETE RESTRICT,
+  currency TEXT NOT NULL CHECK(currency IN ('KRW','USD')),
+  settlement_delta REAL NOT NULL,
+  created_at TEXT NOT NULL DEFAULT(datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT(datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_trade_cash_links_account ON trade_cash_links(user_id,account_id);
+CREATE TABLE IF NOT EXISTS trade_cash_settlement_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  actor_id INTEGER NOT NULL,
+  transaction_id INTEGER NOT NULL,
+  account_id INTEGER NOT NULL,
+  currency TEXT NOT NULL CHECK(currency IN ('KRW','USD')),
+  operation TEXT NOT NULL CHECK(operation IN ('create','edit','delete')),
+  old_delta REAL NOT NULL,
+  new_delta REAL NOT NULL,
+  applied_delta REAL NOT NULL,
+  cash_movement_id INTEGER,
+  recorded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_trade_cash_events_tx ON trade_cash_settlement_events(user_id,transaction_id);

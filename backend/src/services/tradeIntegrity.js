@@ -65,6 +65,16 @@ function fail(res, err) {
             INVALID_CURRENCY: '지원하지 않는 통화입니다.',
             HOLDING_NOT_FOUND: '해당 보유 종목을 찾을 수 없습니다.',
             TRANSACTION_NOT_FOUND: '해당 거래를 찾을 수 없습니다.',
+            INVALID_SETTLEMENT_ACCOUNT: '예수금 계좌를 다시 선택해주세요.',
+            INVALID_SETTLEMENT_AMOUNT: '예수금 반영 금액의 범위를 확인해주세요.',
+            SETTLEMENT_KEY_REQUIRED: '안전한 예수금 중복 저장 방지를 위해 화면을 다시 열고 저장해주세요.',
+            SETTLEMENT_ACCOUNT_NOT_FOUND: '선택한 예수금 계좌를 찾을 수 없습니다.',
+            SETTLEMENT_CURRENCY_MISMATCH: '거래와 같은 통화의 예수금 계좌만 연결할 수 있습니다.',
+            SETTLEMENT_INSUFFICIENT_FUNDS: '예수금 잔액이 부족합니다. 잔액을 확인하거나 새 거래는 예수금 미연결로 등록하세요. 거래 및 잔액은 변경되지 않았습니다.',
+            SETTLEMENT_ACCOUNT_IMMUTABLE: '기존 거래의 예수금 연결을 변경하거나 새로 연결할 수 없습니다.',
+            SETTLEMENT_LINK_INCONSISTENT: '기존 거래와 예수금 연결 기록이 일치하지 않아 변경을 중단했습니다.',
+            SETTLEMENT_CASH_LINKED: '거래와 연결된 예수금 계좌는 삭제하거나 통화를 바꿀 수 없습니다. 연결 거래를 먼저 확인해주세요.',
+            SETTLEMENT_HOLDING_LINKED: '예수금에 연결된 거래가 있어 보유 종목을 삭제할 수 없습니다. 거래내역에서 연결 거래를 먼저 확인해주세요.',
           }[err.message] || '입력값 또는 거래를 확인해주세요.',
       });
   console.error('Trade mutation failed:', err.message);

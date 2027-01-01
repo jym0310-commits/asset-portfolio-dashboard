@@ -30,7 +30,7 @@ function normalizeCashClassification(value,operation,before,after){
   if(before&&after&&before.currency!==after.currency)return 'correction';
   return value;
 }
-// Immutable events capture only explicit cash-account API changes; trading routes never call this.
+// Immutable events record explicit cash changes and linked trade settlements as transfers.
 function recordCashMovement({ownerId,actorId,accountId,operation,before,after,classification,now=Date.now()}){
   if(!before&&!after)return null;
   const a=before?.balance??0,b=after?.balance??0;

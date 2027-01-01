@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { db } = require('../db');
+const {accountChoice,attachTrade,linkedHolding}=require('../services/tradeSettlement');
 const {markHoldingManual}=require('../services/automaticAccounting');
 const { getQuoteForHolding, evaluateHolding, getFxStatus } = require('../services/quoteQuality');
 const { refreshAllPrices, snapshotNetWorth } = require('../services/priceRefreshService');
@@ -65,7 +66,9 @@ router.post('/', (req, res) => {
       avg_price,
       currency,
       fx_rate,
+      cash_account_id,
     } = req.body;
+    const settlementAccount=accountChoice(cash_account_id);
     if (
       typeof symbol !== 'string' ||
       !symbol.trim() ||
@@ -151,11 +154,12 @@ router.post('/', (req, res) => {
             cur
           ).lastInsertRowid;
       }
-      db.prepare(
+      const tx=db.prepare(
         "INSERT INTO transactions (user_id,symbol,asset_type,trade_type,quantity,price,trade_date,holding_id,fx_rate) VALUES (?,?,?,'buy',?,?,?,?,?)"
-      ).run(user, code, asset_type, qty, price, date, id, rate);
+      ).run(user,code,asset_type,qty,price,date,id,rate);
+      const settlement=attachTrade(req,tx.lastInsertRowid,settlementAccount,cur,'buy',qty,price);
       snapshotNetWorth(user);
-      return { id, merged, quantity: newQty, avg_price: Number(newAvg.toFixed(6)) };
+      return {id,merged,quantity:newQty,avg_price:Number(newAvg.toFixed(6)),transaction_id:tx.lastInsertRowid,settlement};
     });
     return res.status(out.merged ? 200 : 201).json(out);
   } catch (err) {
@@ -235,6 +239,7 @@ router.delete('/:id', (req, res) => {
         .prepare('SELECT id FROM holdings WHERE id=? AND user_id=?')
         .get(req.params.id, req.ownerId);
       if (!h) throw problem('HOLDING_NOT_FOUND', 404);
+      if(linkedHolding(req.ownerId,h.id))throw problem('SETTLEMENT_HOLDING_LINKED');
       db.prepare('UPDATE transactions SET holding_id=NULL WHERE holding_id=? AND user_id=?').run(
         h.id,
         req.ownerId
