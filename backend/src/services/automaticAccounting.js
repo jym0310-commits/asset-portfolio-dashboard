@@ -138,12 +138,28 @@ function automatic(owner,range,manual,now=Date.now()){
   return (rows.length||coverage)?rounded(rows.reduce((s,x)=>s+x.delta_krw,0)):null;
  };
  const external=sumBy('external'),correction=sumBy('correction');
- const inv=auditedReturn(owner,open,end);
+ const full=auditedReturn(owner,open,end);
+ // Only a genuine earlier day's verified capture may serve as a partial baseline.
+ // Same-day captures won't be used to invent an intraday/monthly return.
+ let partial=null,partialOpen=null,partialFailure=null;
+ if(!open?.complete&&end?.complete){
+  const candidates=db.prepare('SELECT payload_json FROM portfolio_valuation_details WHERE user_id=? AND date>? AND date<? ORDER BY date').all(owner,range.opening_date,range.closing_date);
+  partialOpen=candidates.map(row=>JSON.parse(row.payload_json)).find(v=>v.complete===true)??null;
+  if(partialOpen){
+   const evaluated=auditedReturn(owner,partialOpen,end);
+   if(evaluated.reason)partialFailure=evaluated.reason;else partial=evaluated;
+  }
+ }
+ const partialLabel=partialOpen?new Date(Date.parse(partialOpen.captured_at)+9*3600000).toISOString().slice(0,16).replace('T',' ')+' KST':null;
+ // A previously entered month-wide return cannot be replaced by a narrower observation period.
+ const preserveManual=!!partial&&(manual.investment_return_krw!=null||manual.fx_krw!=null);
+ const inv=partial&&!preserveManual?partial:full;
+ const investment_coverage=partial?'partial':full.reason?'unknown':'full';
  const values={contribution_krw:external,investment_return_krw:inv.investment_return_krw??null,fx_krw:inv.fx_krw??null,adjustment_krw:correction};
  const map={
  contribution_krw:coverage?'확인된 외부 현금 입출금':'기록된 외부 입출금만 (부분 집계)',
- investment_return_krw:'기초·기말 시장 평가 및 거래원장 (환율 제외)',
- fx_krw:'투자자산 USD 환율 효과 (기말 환율 기준 분해)',
+ investment_return_krw:partial&&!preserveManual?'부분 손익 · '+partialLabel+' 이후 (환율 제외)':'기초·기말 시장 평가 및 거래원장 (환율 제외)',
+ fx_krw:partial&&!preserveManual?'부분 환율 효과 · '+partialLabel+' 이후':'투자자산 USD 환율 효과 (기말 환율 기준 분해)',
  adjustment_krw:coverage?'기록된 현금 잔액 정정':'기록된 현금 정정만 (부분 집계)'
  };
  for(const k of fields){
@@ -151,11 +167,14 @@ function automatic(owner,range,manual,now=Date.now()){
   source_labels[k]=value!==null?map[k]:manual[k]!=null?'기존 직접 입력 기록 (자동 계산 자료 부족)':'미확인';
  }
  if(!coverage)notes.push('월 시작 이전 상세 자료가 없어 외부 현금 입출금은 기록된 내역만 표시합니다. 미기록은 0원으로 간주하지 않습니다.');
- if(inv.reason)notes.push(inv.reason);
+ if(partial)notes.push('부분 집계: '+partialLabel+'의 상세 평가부터 '+range.closing_date+' 평가까지입니다. 월 전체 수익이 아니며, 그 이전 손익·환율 효과는 미확인입니다.'+(preserveManual?' 기존 직접 입력값을 유지하고 부분 집계는 참고용으로 구분합니다.':''));
+ else {if(inv.reason)notes.push(inv.reason);if(partialFailure)notes.push('부분 집계도 확인할 수 없습니다: '+partialFailure);}
  if(end?.non_investment_usd||open?.non_investment_usd)notes.push('현금·부동산·보험의 환율 변동은 투자 환율 효과에 포함하지 않으며 별도 미분류입니다.');
  notes.push('계좌 간 이체와 미분류 현금 변경은 저축으로 계산하지 않습니다. 주식·코인 매매자금은 투자손익에서 제외하며 실현손익과 평가손익이 함께 반영됩니다.');
  return {...result,source_labels,coverage_note:notes.join(' '),legacy_manual_values:Object.fromEntries(fields.map(k=>[k,manual[k]??null])),
   cash_transfer_krw:sumBy('transfer'),cash_unclassified_krw:sumBy('unclassified'),
+  investment_coverage,partial_from:partial?partialOpen.date:null,partial_captured_at:partial?partialOpen.captured_at:null,
+  partial_investment_return_krw:partial?.investment_return_krw??null,partial_fx_krw:partial?.fx_krw??null,partial_total_investment_return_krw:partial?.total_return_krw??null,partial_preserves_manual:preserveManual,
   total_investment_return_krw:inv.total_return_krw??null,net_trade_capital_krw:inv.net_trade_capital_krw??null,
   opening_valuation_captured_at:open?.captured_at??null,closing_valuation_captured_at:end?.captured_at??null,
   ...allocation(owner,range.closing_date,end)};

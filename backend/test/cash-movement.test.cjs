@@ -50,7 +50,7 @@ test('cash changes: append-only, safe classifications, owner scopes, no prior hi
     // Existing manual monthly contribution is not overwritten or added to verified cash audit.
     saveDraft(A,month,{contribution_krw:42});
     let m=reconciliation(A,month);
-    assert.equal(m.contribution_krw,42);assert.equal(m.cash_movement.net_krw,300);
+    assert.equal(m.contribution_krw,200);assert.equal(m.automatic.legacy_manual_values.contribution_krw,42);assert.equal(db.prepare('SELECT contribution_krw FROM monthly_reconciliations WHERE user_id=? AND month=?').get(A,month).contribution_krw,42);assert.equal(m.cash_movement.net_krw,300);
     assert.equal(m.opening.net_assets_krw,null);assert.equal(m.change_krw,null);
     assert.equal((await req('/'+id,A,'PUT',body('renamed',200))).status,200);
     assert.equal((await req('/'+id,A,'DELETE')).status,200);
@@ -69,6 +69,7 @@ test('cash changes: append-only, safe classifications, owner scopes, no prior hi
     s=summarizeCashMovements(A,month);
     assert.equal(s.net_krw,null);assert.equal(s.known_net_krw,1450);assert.equal(s.unconverted_count,1);
     assert.equal(reconciliation(A,month).cash_movement.net_krw,null);
-    assert.equal(reconciliation(A,month).contribution_krw,42);
+    assert.equal(reconciliation(A,month).contribution_krw,200);
+    assert.equal(reconciliation(A,month).automatic.legacy_manual_values.contribution_krw,42);
   }finally{await new Promise(r=>server.close(r));db.close();}
 });

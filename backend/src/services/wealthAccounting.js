@@ -261,11 +261,12 @@ function reconciliation(owner,month,now=Date.now()){
   const automatic=Auto.automatic(owner,range,row,now);
   const accounting=classify(opening.net_assets_krw,closing.net_assets_krw,automatic);
   const warnings=[...(opening.warnings||[]),...(closing.warnings||[])];
+  if(automatic.investment_coverage==='partial')warnings.push('투자손익은 부분 기간 집계입니다. 월 전체 수익이 아닙니다.');
   if(accounting.unknown_fields.length)warnings.push('미입력 분류 금액은 확인되지 않은 값입니다. 0원으로 확정하지 않습니다.');
   if(accounting.unclassified_krw!==null&&accounting.unclassified_krw!==0)warnings.push('총변동과 확인된 분류 금액의 차이는 미분류로 남겨두었습니다.');
   if(!range.completed)warnings.push('진행 중인 월입니다. 월이 종료된 뒤 마감할 수 있습니다.');
   const canClose=range.completed&&opening.net_assets_krw!==null&&closing.net_assets_krw!==null;
-  const confirm=accounting.unknown_fields.length>0||accounting.unclassified_krw!==0||
+  const confirm=automatic.investment_coverage==='partial'||accounting.unknown_fields.length>0||accounting.unclassified_krw!==0||
     opening.source==='legacy_snapshot'||closing.source==='legacy_snapshot';
   return {
     month,status:'draft',opening,closing,cash_movement,automatic,...accounting,can_close:canClose,
