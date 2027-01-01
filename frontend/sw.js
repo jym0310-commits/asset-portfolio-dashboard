@@ -1,9 +1,10 @@
-const CACHE_NAME = 'portfolionote-v5';
+const CACHE_NAME = 'portfolionote-v6';
 const STATIC_ASSETS = [
   '/index.html',
   '/login.html',
   '/oauth-settings.html',
   '/js/oauth.js',
+  '/js/pwa.js',
   '/css/style.css',
   '/js/main.js',
   '/js/auth.js',
