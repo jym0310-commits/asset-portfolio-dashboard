@@ -32,3 +32,6 @@ git push
 - 테스트: cd backend && npm test (인메모리 SQLite와 모의 OAuth만 사용, 운영 DB에 접속하지 않음).
 - 소셜 로그인: 운영 환경 변수에 OAUTH_PUBLIC_ORIGIN(웹사이트 origin), PORTFOLIO_GOOGLE_CLIENT_ID, PORTFOLIO_GOOGLE_CLIENT_SECRET, PORTFOLIO_KAKAO_CLIENT_ID, PORTFOLIO_KAKAO_CLIENT_SECRET를 설정하세요. 각 제공자에 동일 origin의 /api/auth/oauth/google/callback 및 /api/auth/oauth/kakao/callback을 등록하며, 카카오 OIDC 활성화가 필요합니다. 앱 키/비밀값은 GitHub에 올리지 않습니다.
 - 기존 이메일 로그인 후 로그인 연결 메뉴에서 현재 비밀번호로 재인증하여 한 번 연결합니다. 같은 이메일만으로 계정을 자동 결합하지 않습니다. 미설정 제공자는 표시되지 않습니다.
+
+- 신규 회원은 회원가입 탭에서 약관 동의 후 Google/카카오 OIDC로 별도 계정을 생성할 수 있습니다. 기존 이메일 계정 자동병합 금지, 공유용 주소 및 마지막 로그인 수단 보호.
+- 공유 미리보기: index/login OG 메타와 개인정보 없는 1200×630 브랜드 PNG.

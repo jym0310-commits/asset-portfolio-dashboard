@@ -74,6 +74,7 @@
       }
       function render(signup) {
         login.classList.remove('hidden');
+        document.getElementById("forgotPasswordRow").classList.toggle("hidden", signup);
         heading.textContent = signup ? '소셜 계정으로 가입' : '소셜 계정으로 로그인';
         consent.classList.toggle('hidden', !signup);
         hint.textContent = signup ? '또는 아래 이메일 가입 양식을 이용하세요.' : '처음이라면 회원가입 탭에서 Google·카카오로 가입하세요.';
