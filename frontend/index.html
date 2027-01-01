@@ -29,6 +29,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="포트폴리오노트" />
   <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/wealth-dashboard.css?v=1" />
   <script src="js/vendor/chart.umd.js"></script>
 </head>
 <body>
@@ -83,7 +84,112 @@
     </section>
   </div>
 
-  <!-- 상단 요약 카드 -->
+
+  <!-- 순자산·부채·월 결산: 기존 자산 및 거래 기능과 함께 사용하는 추가 화면 -->
+  <section id="wealthDashboard" class="wealth-dashboard" aria-labelledby="wealthHeading" hidden>
+    <div class="wn-section-heading">
+      <div><h2 id="wealthHeading">나의 자산 현황</h2><p>등록된 부채를 반영한 순자산과 한 달의 변화</p></div>
+      <div class="wn-heading-actions"><span id="wealthAsOf" class="wn-date">조회 중…</span><button type="button" id="wealthReloadBtn" class="wn-button wn-secondary">새로고침</button></div>
+    </div>
+    <div id="wealthReadOnly" class="wn-notice" role="status" hidden>읽기 전용 포트폴리오입니다. 부채와 월 결산은 조회만 가능합니다.</div>
+    <div id="wealthError" class="wn-notice wn-error" role="alert" hidden></div>
+    <div class="wn-overview">
+      <article class="wn-card wn-hero" aria-labelledby="wealthNetHeading">
+        <p class="wn-eyebrow" id="wealthNetHeading">순자산</p>
+        <div id="wealthNet" class="wn-net">미확인</div>
+        <p class="wn-hero-note" id="wealthNetNote">자산과 등록 부채를 조회하는 중입니다.</p>
+        <div class="wn-metrics">
+          <div><span id="wealthAssetLabel">자산 장부 합계</span><strong id="wealthAssets">미확인</strong></div>
+          <div><span>추가 차감 부채</span><strong id="wealthDeduction">미확인</strong></div>
+        </div>
+      </article>
+      <article class="wn-card wn-debt" aria-labelledby="wealthDebtHeading">
+        <div class="wn-card-head"><h3 id="wealthDebtHeading">대출 및 부채</h3><span class="wn-badge">등록 기준</span></div>
+        <div class="wn-debt-amount" id="wealthDebt">미확인</div>
+        <div class="wn-ratio-row"><span>자산 장부 합계 대비 등록 부채</span><strong id="wealthDebtRatio">미확인</strong></div>
+        <div class="wn-meter" aria-hidden="true"><span id="wealthDebtMeter"></span></div>
+        <div class="wn-payment"><span>월 약정 상환액</span><strong id="wealthPayment">미확인</strong></div>
+        <p id="wealthDebtExcluded" class="wn-muted"></p>
+        <div class="wn-debt-actions"><button type="button" id="wealthDebtAdd" class="wn-button wn-primary" disabled>부채 추가</button></div>
+      </article>
+    </div>
+    <p id="wealthCoverage" class="wn-notice" role="status" hidden></p>
+    <details id="wealthLiabilitiesDetail" class="wn-card wn-liabilities">
+      <summary>대출별 잔액 보기 <span id="wealthDebtCount" class="wn-muted">조회 중…</span></summary>
+      <p class="wn-muted">잔액을 새 기준일로 수정하면 기존 잔액 이력은 보존됩니다. 전액 상환 시 잔액을 0원으로 기록하세요.</p>
+      <ul id="wealthDebtList" class="wn-debt-list"><li>조회 중…</li></ul>
+    </details>
+    <div class="wn-section-heading wn-month-heading">
+      <div><h2>월간 자산 결산</h2><p>순저축·투자손익·환율 등의 영향을 따로 기록합니다.</p></div>
+      <label for="wealthMonth" class="wn-month-label">결산 기준 월 <input id="wealthMonth" type="month" class="wn-input" required></label>
+    </div>
+    <article class="wn-card wn-recon-card">
+      <div class="wn-card-head"><h3>순자산 변동</h3><span id="wealthMonthStatus" class="wn-badge">조회 중…</span></div>
+      <div id="wealthMonthError" class="wn-notice wn-error" role="alert" hidden></div>
+      <div class="wn-reconciliation">
+        <div class="wn-recon-overview">
+          <div><span>월 순자산 변동</span><strong id="wealthChange">미확인</strong></div>
+          <div class="wn-bridge">
+            <div><span>월초 순자산</span><strong id="wealthOpening">미확인</strong><small id="wealthOpeningSource"></small></div>
+            <div><span>월말 순자산</span><strong id="wealthClosing">미확인</strong><small id="wealthClosingSource"></small></div>
+          </div>
+          <p class="wn-muted" id="wealthMonthExplanation">기존 자산∙부채 기록과 확인된 결산 데이터를 불러옵니다.</p>
+          <div id="wealthFlowRows" class="wn-flow-list"></div>
+          <p id="wealthUnclassified" class="wn-remainder">미분류 변동: 미확인</p>
+        </div>
+        <form id="wealthReconciliationForm" class="wn-recon-form" novalidate>
+          <h3>변동 원인 기록</h3>
+          <p class="wn-muted">금액이 확실한 항목만 원 단위로 입력하세요. 빈칸은 미확인으로 유지되며 0원과 다릅니다.</p>
+          <div class="wn-form-grid">
+            <label>순저축 (원)<input id="wealthContribution" class="wn-input" type="text" inputmode="decimal" placeholder="미확인" maxlength="22" autocomplete="off"><small>외부 순유입·순유출</small></label>
+            <label>투자 손익 (원)<input id="wealthInvestment" class="wn-input" type="text" inputmode="decimal" placeholder="미확인" maxlength="22" autocomplete="off"><small>실현·평가 손익</small></label>
+            <label>환율 효과 (원)<input id="wealthFx" class="wn-input" type="text" inputmode="decimal" placeholder="미확인" maxlength="22" autocomplete="off"><small>외화 환산 변동</small></label>
+            <label>기타 조정 (원)<input id="wealthAdjustment" class="wn-input" type="text" inputmode="decimal" placeholder="미확인" maxlength="22" autocomplete="off"><small>기타 평가·기록 조정</small></label>
+          </div>
+          <fieldset id="wealthManualFields" class="wn-manual" hidden>
+            <legend>월초·월말 자료 보완</legend>
+            <p class="wn-muted">해당 날짜의 정확한 순자산이 없을 때만 확인 가능한 증빙을 기준으로 직접 입력할 수 있습니다.</p>
+            <div class="wn-form-grid">
+              <label id="wealthManualOpenRow">월초 확인 순자산 (원)<input id="wealthManualOpen" class="wn-input" type="text" inputmode="decimal" placeholder="미확인" maxlength="22" autocomplete="off"></label>
+              <label id="wealthManualCloseRow">월말 확인 순자산 (원)<input id="wealthManualClose" class="wn-input" type="text" inputmode="decimal" placeholder="미확인" maxlength="22" autocomplete="off"></label>
+            </div>
+            <label class="wn-check"><input id="wealthManualConfirm" type="checkbox"> 해당 기준일의 실제 순자산임을 확인했어요.</label>
+          </fieldset>
+          <p class="wn-muted">순자산에 반영된 대출 원금상환은 별도 변동 원인으로 다시 합산하지 않습니다. 손실·순유출은 음수(−)로 입력합니다.</p>
+          <div id="wealthMonthWarnings" class="wn-notice" role="status" hidden></div>
+          <label id="wealthUnknownRow" class="wn-check" hidden><input id="wealthUnknownConfirm" type="checkbox"> 미확인·미분류 금액 및 경고 내용을 확인했어요.</label>
+          <div id="wealthMonthWriteMessage" class="wn-form-message" role="status" aria-live="polite"></div>
+          <div class="wn-actions">
+            <button type="submit" id="wealthDraftSave" class="wn-button wn-primary" disabled>결산 저장</button>
+            <button type="button" id="wealthMonthClose" class="wn-button wn-secondary" disabled>월 마감 확정</button>
+          </div>
+          <p class="wn-muted" id="wealthCloseNote">지난달까지의 기록만 마감할 수 있습니다. 마감된 기록은 수정되지 않습니다.</p>
+        </form>
+      </div>
+    </article>
+  </section>
+  <dialog id="wealthDebtDialog" class="wn-dialog" aria-labelledby="wealthDebtDialogTitle">
+    <form id="wealthDebtForm" novalidate class="wn-dialog-form">
+      <div class="wn-dialog-head"><h2 id="wealthDebtDialogTitle">부채 기록</h2><button type="button" id="wealthDebtCancel" class="wn-button wn-secondary">취소</button></div>
+      <div class="wn-dialog-body">
+        <label>부채명<input id="wealthDebtName" class="wn-input" type="text" maxlength="100" required placeholder="예: 주택담보대출"></label>
+        <label>부채 종류<input id="wealthDebtKind" class="wn-input" type="text" maxlength="40" required list="wealthDebtKinds" placeholder="예: 주택담보대출"><datalist id="wealthDebtKinds"><option value="주택담보대출"><option value="신용대출"><option value="전세대출"><option value="자동차할부"><option value="기타"></datalist></label>
+        <label>잔액 기준일<input id="wealthDebtDate" class="wn-input" type="date" required></label>
+        <label>대출 잔액 (원)<input id="wealthDebtBalance" class="wn-input" type="text" inputmode="numeric" required maxlength="22" autocomplete="off" placeholder="남은 원금"></label>
+        <label>최초 대출 원금 (원, 선택)<input id="wealthDebtPrincipal" class="wn-input" type="text" inputmode="numeric" maxlength="22" autocomplete="off" placeholder="모르면 빈칸"></label>
+        <label>월 약정 상환액 (원, 선택)<input id="wealthDebtPayment" class="wn-input" type="text" inputmode="numeric" maxlength="22" autocomplete="off" placeholder="모르면 빈칸"></label>
+        <fieldset class="wn-debt-accounting"><legend>기존 자산에 반영되어 있나요?</legend>
+          <label class="wn-check"><input type="radio" name="wealthDebtIncluded" value="true" required> 예. 기존 음수 잔액 또는 순부동산가치에 이미 반영했습니다.</label>
+          <label class="wn-check"><input type="radio" name="wealthDebtIncluded" value="false" required> 아니요. 별도로 차감해야 하는 부채입니다.</label>
+          <small>같은 대출을 두 번 차감하지 않도록 확인하세요.</small>
+        </fieldset>
+        <p id="wealthDebtFormMessage" class="wn-form-message" role="alert"></p>
+      </div>
+      <div class="wn-dialog-actions"><button type="submit" id="wealthDebtSave" class="wn-button wn-primary" disabled>부채 기록 저장</button></div>
+    </form>
+  </dialog>
+
+  <!-- 기존 자산 항목별 요약 카드 -->
   <section class="summary-cards" id="summaryCards">
     <div class="summary-card">
       <span class="label cash">현금 합계</span>
@@ -96,7 +202,7 @@
       <div class="value" id="realEstateValue">-</div>
     </div>
     <div class="summary-card">
-      <span class="label crypto">비트코인 합계</span>
+      <span class="label crypto">코인 합계</span>
       <span class="change" id="cryptoChange">-</span>
       <div class="value" id="cryptoValue">-</div>
     </div>
@@ -111,7 +217,7 @@
   <!-- 연도별 재무 목표 -->
   <section class="panel financial-goal-panel" id="financialGoalPanel">
     <div class="panel-header">
-      <p class="panel-title">재무 목표</p>
+      <p class="panel-title">재무 목표 · 기존 자산 합계 기준</p>
       <select id="goalYearSelect" class="select-inline"></select>
     </div>
     <div class="goal-body">
@@ -182,12 +288,12 @@
     </div>
     <div class="panel">
       <div class="panel-header">
-        <p class="panel-title">비트코인 보유 현황</p>
+        <p class="panel-title">코인 보유 현황</p>
         <button class="btn btn-sm btn-primary" id="addCryptoBtn">거래 관리</button>
       </div>
       <table id="cryptoTable">
         <thead>
-          <tr><th>항목</th><th>통화</th><th>잔액</th><th>관리</th></tr>
+          <tr><th>항목</th><th>통화</th><th>평가금액·손익</th><th>관리</th></tr>
         </thead>
         <tbody><tr><td colspan="4" class="loading-text">불러오는 중...</td></tr></tbody>
       </table>
@@ -238,7 +344,7 @@
     </div>
     <div class="panel">
       <div class="panel-header">
-        <p class="panel-title">기간별 수익과 손실 : 자산 변화 추적</p>
+        <p class="panel-title">주식 평가금액 추이</p>
         <select id="stockGrowthRangeSelect" class="select-inline">
           <option value="30">1개월</option>
           <option value="90">3개월</option>
@@ -248,6 +354,7 @@
           <option value="36500">전체</option>
         </select>
       </div>
+      <p class="wn-muted wn-chart-note">일별 평가금액 기록 · 매수·매도에 따라 달라지며 과거 손익률은 제공되지 않습니다.</p>
       <div class="chart-canvas-wrap">
         <canvas id="stockGrowthChart"></canvas>
       </div>
@@ -266,6 +373,31 @@
       <p class="panel-title">총 보유 현황 (KRW)</p>
       <div class="stat-value" id="stockSummaryTotal">-</div>
       <div class="stat-subvalue" id="stockSummaryProfit">-</div>
+    </div>
+  </section>
+
+
+  <!-- 코인 평가금액 및 실현·미실현 손익: 기존 코인 거래 관리와 연결 -->
+  <section class="charts-row wn-coin-charts" aria-label="코인 투자 현황">
+    <div class="panel">
+      <div class="panel-header">
+        <p class="panel-title">코인 평가금액 추이</p>
+        <select id="cryptoGrowthRangeSelect" class="select-inline" aria-label="코인 평가금액 기간">
+          <option value="30">1개월</option><option value="90">3개월</option><option value="180">6개월</option><option value="365" selected>1년</option><option value="730">2년</option>
+        </select>
+      </div>
+      <p class="wn-muted wn-chart-note">일별 평가금액 기록 · 매수·매도에 따라 달라지며 과거 손익률은 제공되지 않습니다.</p>
+      <div class="chart-canvas-wrap"><canvas id="cryptoGrowthChart" aria-label="코인 일별 평가금액 추이 차트"></canvas></div>
+    </div>
+    <div class="panel wn-coin-summary">
+      <p class="panel-title">코인 총 보유 현황 (KRW)</p>
+      <div id="cryptoSummaryTotal" class="stat-value">미확인</div>
+      <p class="wn-muted">원화 평가손익 (미실현)</p>
+      <div id="cryptoSummaryProfit" class="stat-subvalue">미확인</div>
+      <div class="wn-coin-realized">
+        <div class="panel-header"><p class="panel-title">코인 매도 실현 손익</p><select id="cryptoRealizedPnlYearSelect" class="select-inline" aria-label="코인 실현 손익 연도"></select></div>
+        <div id="cryptoRealizedPnlValue" class="stat-value">미확인</div>
+      </div>
     </div>
   </section>
 
@@ -373,6 +505,7 @@
 
   <script src="js/auth.js"></script>
   <script src="js/main.js"></script>
+  <script src="js/wealth-dashboard.js?v=1"></script>
   <script src="js/oauth.js"></script>
   <script src="js/pwa.js"></script>
 </body>

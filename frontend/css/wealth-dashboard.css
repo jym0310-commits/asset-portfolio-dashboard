@@ -1,0 +1,108 @@
+/* Additive PortfolioNote wealth dashboard. Existing layout, controls and tables remain unchanged. */
+.wealth-dashboard{--wn-bg:#11121c;--wn-card:#171825;--wn-card2:#211b32;--wn-border:#323247;--wn-text:#f5f5fb;--wn-muted:#a5a6b8;--wn-violet:#c2adff;--wn-positive:#ff9bab;--wn-negative:#94baff;color:var(--wn-text);margin:0 0 25px;min-width:0}
+.wealth-dashboard[hidden],.wealth-dashboard [hidden],.wn-dialog [hidden]{display:none!important}
+.wn-section-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:0 0 14px;flex-wrap:wrap}
+.wn-section-heading h2{font-size:clamp(21px,3.3vw,30px);letter-spacing:-.05em;line-height:1.3;margin:0}
+.wn-section-heading p{margin:3px 0 0;color:var(--wn-muted);font-size:14px;line-height:1.5}
+.wn-heading-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wn-date{color:var(--wn-muted);font-size:13px}
+.wn-overview{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:16px}
+.wn-card{background:#171825;border:1px solid #323247;border-radius:16px;padding:22px;min-width:0;box-shadow:0 12px 28px #05060c25}
+.wn-hero{background:radial-gradient(ellipse at 100% 0,#37275844,transparent 68%),linear-gradient(135deg,#211b32,#181929 70%);border-color:#493b65}
+.wn-eyebrow{font-size:15px;font-weight:650;color:#d3c4f2;margin:0}
+.wn-net{font-size:clamp(27px,4vw,48px);font-weight:760;letter-spacing:-.045em;line-height:1.2;overflow-wrap:anywhere;margin:10px 0}
+.wn-hero-note{font-size:13px;color:#c3b4dd;line-height:1.55;margin:0;min-height:20px}
+.wn-metrics{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #483d5b;margin-top:21px;padding-top:16px;gap:12px}
+.wn-metrics>div{min-width:0;display:grid;gap:5px}
+.wn-metrics>div+div{border-left:1px solid #483d5b;padding-left:15px}
+.wn-metrics span,.wn-payment span,.wn-recon-overview>div:first-child span,.wn-bridge span{font-size:13px;color:#b1afc1}
+.wn-metrics strong{font-size:clamp(17px,2.1vw,25px);letter-spacing:-.035em;overflow-wrap:anywhere}
+.wn-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin:0 0 10px;flex-wrap:wrap}
+.wn-card-head h3,.wn-recon-form h3{font-size:17px;font-weight:700;margin:0;letter-spacing:-.025em}
+.wn-badge{background:#292b3d;border:1px solid #383a51;color:#cecfe2;padding:4px 8px;border-radius:6px;font-size:12px;font-weight:650;white-space:nowrap}
+.wn-debt-amount{font-size:clamp(23px,3vw,33px);font-weight:750;letter-spacing:-.04em;overflow-wrap:anywhere}
+.wn-ratio-row{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:13px;color:#acaabe;margin-top:9px;flex-wrap:wrap}
+.wn-ratio-row strong{font-weight:700;color:var(--wn-text)}
+.wn-meter{height:7px;background:#303147;border-radius:99px;overflow:hidden;margin:9px 0 12px}
+.wn-meter span{display:block;height:100%;width:0;background:#bca2ff;border-radius:99px;transition:width .2s}
+.wn-payment{display:flex;align-items:center;justify-content:space-between;border-top:1px solid #303047;padding-top:12px;gap:10px;flex-wrap:wrap}
+.wn-payment strong{font-size:19px;font-weight:700;letter-spacing:-.035em;overflow-wrap:anywhere}
+.wn-muted{font-size:13px;color:#a5a6b8;line-height:1.6}
+.wealth-dashboard p.wn-muted{margin:7px 0 0}
+.wn-debt-actions{margin-top:13px;display:flex;justify-content:flex-end}
+.wn-button{font:inherit;font-size:14px;min-height:42px;border-radius:8px;padding:8px 13px;border:1px solid #49435e;cursor:pointer;font-weight:650;white-space:nowrap;transition:background .15s}
+.wn-primary{color:#211638;background:#c4afff;border-color:#c4afff}
+.wn-primary:hover:not(:disabled){background:#dfd2ff}
+.wn-secondary{background:#232337;color:#dfd2ff}
+.wn-secondary:hover:not(:disabled){background:#322847}
+.wn-button:disabled{cursor:not-allowed;opacity:.52}
+.wn-button:focus-visible,.wn-input:focus-visible,.wn-liabilities summary:focus-visible,.wn-check input:focus-visible{outline:2px solid #c4afff;outline-offset:3px}
+.wn-notice{font-size:13px;line-height:1.6;color:#e5cb9d;background:#392e25;border:1px solid #614a34;padding:10px 13px;border-radius:9px;margin:12px 0;overflow-wrap:anywhere;white-space:pre-line}
+.wn-error{color:#ffc5cd;border-color:#683d4b;background:#422933}
+.wn-liabilities{margin-top:12px;padding:15px 19px}
+.wn-liabilities summary{cursor:pointer;min-height:42px;display:flex;justify-content:space-between;align-items:center;gap:8px;list-style:none;font-size:15px;font-weight:650}
+.wn-liabilities summary::-webkit-details-marker,.wn-history summary::-webkit-details-marker{display:none}
+.wn-liabilities summary::after,.wn-history summary::after{content:"+";font-size:20px;font-weight:500;color:#c2adff;flex-shrink:0}
+.wn-liabilities[open]>summary::after,.wn-history[open]>summary::after{content:"−"}
+.wn-liabilities summary .wn-muted{font-weight:500;margin-left:auto}
+.wn-debt-list,.wn-history-list{padding:0;list-style:none;margin:8px 0 0;display:grid;gap:6px}
+.wn-debt-list:empty{display:none}
+.wn-debt-list>li{border-top:1px solid #2d2f43;padding:12px 0 6px;min-width:0}
+.wn-debt-item{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center}
+.wn-debt-item-name{display:block;font-size:15px;overflow-wrap:anywhere}
+.wn-debt-item-sub{font-size:12px;color:#a5a6b8;display:block;overflow-wrap:anywhere;line-height:1.5;margin-top:3px}
+.wn-debt-item strong{font-size:16px;letter-spacing:-.02em;overflow-wrap:anywhere}
+.wn-debt-item .wn-debt-money{text-align:right;min-width:0}
+.wn-history{margin:4px 0 0;font-size:13px;color:#c2adff}
+.wn-history summary{font-size:13px;min-height:36px;display:flex;align-items:center;justify-content:flex-start;gap:7px;font-weight:550;cursor:pointer}
+.wn-history summary::after{font-size:16px}
+.wn-history-list>li{padding:7px 9px;background:#121320;border-radius:7px;color:#c3c3d3;overflow-wrap:anywhere}
+.wn-month-heading{margin:26px 0 12px}
+.wn-month-label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--wn-muted)}
+.wn-input{box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:10px 11px;border:1px solid #414259;border-radius:8px;background:#10111c;color:#f5f5fb;font:inherit;font-size:16px}
+.wn-input::placeholder{color:#84859b}
+.wn-input:disabled{color:#c0c1cf;opacity:.72;cursor:not-allowed}
+.wn-month-label .wn-input{width:auto;font-size:14px;max-width:100%}
+.wn-recon-card{padding:21px}
+.wn-reconciliation{display:grid;grid-template-columns:minmax(0,1.04fr) minmax(0,1fr);gap:23px}
+.wn-recon-overview>div:first-child{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:2px 0 12px}
+.wn-recon-overview>div:first-child strong{font-size:clamp(21px,2.8vw,30px);letter-spacing:-.04em;overflow-wrap:anywhere}
+.wn-bridge{display:grid;grid-template-columns:1fr 1fr;gap:12px;background:#11121e;border:1px solid #2f3144;border-radius:11px;padding:13px}
+.wn-bridge>div{min-width:0;display:grid;gap:4px}
+.wn-bridge>div+div{text-align:right}
+.wn-bridge strong{font-size:clamp(16px,2vw,22px);letter-spacing:-.035em;overflow-wrap:anywhere}
+.wn-bridge small{font-size:12px;color:#9395aa;line-height:1.4;overflow-wrap:anywhere}
+.wn-flow-list{display:grid;gap:11px;margin:16px 0}
+.wn-flow-row{display:grid;gap:4px;grid-template-columns:minmax(0,1fr) auto;align-items:center;font-size:14px}
+.wn-flow-row span{display:flex;align-items:center;gap:8px}
+.wn-swatch{display:inline-block;width:8px;height:8px;border-radius:2px;flex-shrink:0}
+.wn-flow-row strong{font-weight:650;overflow-wrap:anywhere;text-align:right}
+.wn-flow-meter{height:4px;background:#282a3e;border-radius:4px;grid-column:1/-1;overflow:hidden}
+.wn-flow-meter span{display:block;height:100%;border-radius:4px}
+.wn-positive{color:#ff9bab!important}.wn-negative{color:#94baff!important}.wn-unknown{color:#a5a6b8!important;font-weight:550}
+.wn-remainder{font-weight:650;color:#d8d4e6;font-size:14px;border-top:1px solid #333347;padding-top:13px;margin:12px 0 0}
+.wn-recon-form{padding-left:20px;border-left:1px solid #323247;min-width:0}
+.wn-form-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:11px;margin:15px 0 8px}
+.wn-form-grid label,.wn-dialog-body>label{font-size:13px;color:#c6c5d7;display:grid;gap:5px;min-width:0}
+.wn-form-grid small,.wn-dialog-body small{font-size:12px;color:#a0a0b2;line-height:1.4}
+.wn-manual,.wn-debt-accounting{margin:15px 0 8px;border:1px solid #414259;padding:10px;border-radius:9px;min-width:0}
+.wn-manual legend,.wn-debt-accounting legend{padding:0 5px;font-size:14px;font-weight:650;color:#d9d0f4}
+.wn-check{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.55;color:#d2d0e0;min-height:32px;margin:6px 0}
+.wn-check input{margin:3px 0 0;width:17px;height:17px;accent-color:#bda7ff;flex-shrink:0}
+.wn-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap}
+.wn-form-message{font-size:13px;color:#ffd0d6;min-height:0;white-space:pre-line;overflow-wrap:anywhere;margin:4px 0}
+.wn-dialog{background:#171825;color:#f5f5fb;max-width:500px;width:calc(100% - 24px);padding:0;border:1px solid #4a415f;border-radius:15px;max-height:calc(var(--modal-viewport-height,100dvh) - 24px);overflow:auto;overscroll-behavior:contain;box-shadow:0 20px 70px #0008}
+.wn-dialog::backdrop{background:#060610c4}
+.wn-dialog-form{margin:0}
+.wn-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;background:#171825;border-bottom:1px solid #303147;position:sticky;top:0;z-index:2}
+.wn-dialog-head h2{margin:0;font-size:19px}
+.wn-dialog-body{padding:16px 18px;display:grid;gap:15px}
+.wn-dialog-actions{display:flex;justify-content:flex-end;padding:14px 18px;background:#171825;border-top:1px solid #303147;position:sticky;bottom:0;z-index:2}
+.wn-dialog-actions .wn-button{min-height:44px}
+.wn-chart-note{margin:0 0 10px!important;color:#9a9aa8}
+.wn-coin-summary .stat-value{margin:4px 0 6px}
+.wn-coin-realized{border-top:1px solid #303147;margin-top:18px;padding-top:17px}
+@media(max-width:900px){.wn-reconciliation{gap:16px}.wn-recon-form{padding-left:16px}.wn-card{padding:17px}}
+@media(max-width:680px){.wn-overview,.wn-reconciliation{grid-template-columns:1fr;gap:12px}.wn-card{padding:16px;border-radius:13px}.wn-section-heading{margin-bottom:11px}.wn-section-heading h2{font-size:23px}.wn-section-heading p{font-size:13px}.wn-heading-actions{width:100%;justify-content:space-between}.wn-net{font-size:clamp(27px,8vw,39px)}.wn-metrics strong{font-size:18px}.wn-metrics>div+div{padding-left:10px}.wn-month-label{width:100%;justify-content:space-between}.wn-month-label .wn-input{max-width:65%}.wn-recon-form{border-left:0;border-top:1px solid #323247;padding:16px 0 0;margin-top:3px}.wn-actions .wn-button{flex:1;white-space:normal;font-size:13px;min-height:44px}.wn-debt-item{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px 8px}.wn-debt-item .wn-button{grid-column:1/-1;justify-self:end;min-height:44px}.wn-debt-item strong{font-size:15px}.wn-dialog-actions .wn-button{width:100%}.wn-month-heading{margin-top:22px}.wn-debt-amount{font-size:27px}.wn-debt-actions .wn-button{width:100%;min-height:44px}.wn-form-grid{gap:10px}.wn-form-grid label{font-size:13px}}
+@media(max-width:340px){.wn-form-grid{grid-template-columns:1fr}.wn-metrics strong{font-size:16px}}
+@media(prefers-reduced-motion:reduce){.wn-button,.wn-meter span{transition:none}}
