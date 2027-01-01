@@ -74,7 +74,7 @@ function signedPercent(v){return Number.isFinite(v)?(v>0?'+':'')+v.toFixed(2)+'%
 function profitClass(v){return Number.isFinite(v)&&v!==0?(v>0?'value-up':'value-down'):'';}
 function valuationText(r){return Number.isFinite(r.current_total_krw)?(r.valuation_estimated?'약 ':'')+formatKRW(r.current_total_krw)+'원':'환산 불가';}
 function profitHtml(r){
-  const text=Number.isFinite(r.profit_krw)?signedPercent(r.profit_rate_krw)+'<span class="profit-amount">'+signedAmount(r.profit_krw)+'</span>':'<span class="symbol-sub">원화손익 확인 불가</span>';
+  const text=Number.isFinite(r.profit_krw)?(r.valuation_estimated?'추정 ':'')+signedPercent(r.profit_rate_krw)+'<span class="profit-amount">'+signedAmount(r.profit_krw)+'</span>':'<span class="symbol-sub">원화손익 확인 불가</span>';
   const local=r.currency==='USD'?'<span class="symbol-sub">USD '+signedPercent(r.profit_rate)+'</span>':'';
   return text+local;
 }
@@ -564,7 +564,7 @@ async function loadCryptoTable() {
     const metrics=groupMetrics(rows);
     const totalEl=document.getElementById('cryptoSummaryTotal'),profitEl=document.getElementById('cryptoSummaryProfit');
     if(totalEl)totalEl.textContent=valuationText(metrics);
-    if(profitEl){profitEl.textContent=rows.length===0?'보유 종목 없음':Number.isFinite(metrics.profit_krw)?signedAmount(metrics.profit_krw)+' ('+signedPercent(metrics.profit_rate_krw)+')':'손익 확인 불가';profitEl.className='stat-subvalue '+profitClass(metrics.profit_krw);}
+    if(profitEl){profitEl.textContent=rows.length===0?'보유 종목 없음':Number.isFinite(metrics.profit_krw)?(metrics.valuation_estimated?'추정 ':'')+signedAmount(metrics.profit_krw)+' ('+signedPercent(metrics.profit_rate_krw)+')':'손익 확인 불가';profitEl.className='stat-subvalue '+profitClass(metrics.profit_krw);}
 
     cryptoRowCache = {};
     rows.forEach((r) => {
@@ -821,21 +821,32 @@ async function loadStockGrowthChart(days = 365) {
   }
 }
 
-let cryptoGrowthChartInstance=null;
+let cryptoGrowthChartInstance=null,cryptoFlowGeneration=0;
 async function loadCryptoGrowthChart(days=365){
   const ctx=document.getElementById('cryptoGrowthChart');if(!ctx)return;
+  const generation=++cryptoFlowGeneration,owner=activePortfolioOwnerId,mode=document.getElementById('cryptoGrowthModeSelect')?.value||'valuation',status=document.getElementById('cryptoFlowStatus');
+  const isRealized=mode==='realized';if(status)status.textContent='기록 조회 중…';
   try{
-    const res=await portfolioFetch(API_BASE+'/net-worth-history?days='+encodeURIComponent(days));if(!res.ok)throw Error('history');
-    const rows=await res.json();
+    const res=await portfolioFetch(isRealized?API_BASE+'/transactions?assetType=crypto&tradeType=sell':API_BASE+'/net-worth-history?days='+encodeURIComponent(days));if(!res.ok)throw Error('history');
+    const rows=await res.json();if(generation!==cryptoFlowGeneration||owner!==activePortfolioOwnerId)return;
+    let labels=[],values=[],unknown=0;
+    if(isRealized){
+      const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+      const from=new Date(Date.parse(today+'T00:00:00Z')-(Math.max(1,days)-1)*86400000).toISOString().slice(0,10);
+      const group=new Map();
+      for(const row of rows){const date=String(row.trade_date||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<from||date>today)continue;const g=group.get(date)||{sum:0,missing:false};if(Number.isFinite(row.realized_pnl))g.sum+=row.realized_pnl;else {g.missing=true;unknown++;}group.set(date,g);}
+      labels=[...group.keys()].sort();values=labels.map(d=>group.get(d).missing?null:group.get(d).sum);
+      if(status)status.textContent=labels.length?'거래 원장에 기록된 매도 실현손익 (원) · 확인 불가 기록 '+unknown+'건은 그래프에서 제외':'선택한 기간에 코인 매도 기록이 없습니다.';
+    }else{labels=rows.map(r=>r.snapshot_date);values=rows.map(r=>r.crypto_total??null);if(status)status.textContent=labels.length?'일별 평가금액 기록 · 매수·매도에 따라 달라지며 과거 손익률은 제공되지 않습니다.':'선택한 기간에 코인 평가금액 기록이 없습니다.';}
     if(cryptoGrowthChartInstance)cryptoGrowthChartInstance.destroy();
-    cryptoGrowthChartInstance=new Chart(ctx,{type:'line',data:{labels:rows.map(r=>r.snapshot_date),datasets:[{label:'코인 평가금액 (손익률 아님)',data:rows.map(r=>r.crypto_total??null),borderColor:'#22d3ee',backgroundColor:'rgba(34,211,238,0.16)',fill:true,tension:.2,pointRadius:2}]},options:{responsive:true,maintainAspectRatio:false,scales:{x:{ticks:{color:'#9a9aa8',maxTicksLimit:10},grid:{display:false}},y:{ticks:{color:'#9a9aa8'},grid:{color:'#262633'}}},plugins:{tooltip:{callbacks:{label:context=>Number.isFinite(context.raw)?formatKRW(context.raw)+'원':'기록 없음'}},legend:{labels:{color:'#f5f5f7'}}}}});
-  }catch(err){console.error('코인 평가금액 로딩 실패',err);}
+    cryptoGrowthChartInstance=new Chart(ctx,{type:isRealized?'bar':'line',data:{labels,datasets:[{label:isRealized?'기록된 실현손익':'코인 평가금액 (손익률 아님)',data:values,borderColor:isRealized?values.map(v=>v!==null&&v<0?'#60a5fa':'#f87171'):'#22d3ee',backgroundColor:isRealized?values.map(v=>v!==null&&v<0?'#60a5fa':'#f87171'):'rgba(34,211,238,0.16)',fill:!isRealized,tension:.2,pointRadius:2,maxBarThickness:48,spanGaps:false}]},options:{responsive:true,maintainAspectRatio:false,scales:{x:{ticks:{color:'#9a9aa8',maxTicksLimit:10},grid:{display:false}},y:{ticks:{color:'#9a9aa8'},grid:{color:'#262633'}}},plugins:{tooltip:{callbacks:{label:context=>Number.isFinite(context.raw)?(isRealized?signedAmount(context.raw):formatKRW(context.raw)+'원'):'기록 없음'}},legend:{labels:{color:'#f5f5f7'}}}}});
+  }catch(err){if(generation===cryptoFlowGeneration&&owner===activePortfolioOwnerId){if(cryptoGrowthChartInstance){cryptoGrowthChartInstance.destroy();cryptoGrowthChartInstance=null;}if(status)status.textContent='기록 조회에 실패했습니다. 다시 시도해주세요.';}console.error('코인 흐름 로딩 실패',err);}
 }
 async function loadCryptoRealizedPnl(){
  const el=document.getElementById('cryptoRealizedPnlValue'),select=document.getElementById('cryptoRealizedPnlYearSelect');if(!el)return;
  try{const res=await portfolioFetch(API_BASE+'/holdings/realized-pnl?market=crypto&year='+encodeURIComponent(select?.value||new Date().getFullYear()));if(!res.ok)throw Error('pnl');
  const data=await res.json(),known=data.trade_count>data.unresolved_count;
- el.textContent=known?signedAmount(data.realized_pnl)+(data.unresolved_count?' · 손익 기록 부족 '+data.unresolved_count+'건':''):'손익 기록 부족';el.className='stat-value '+(known?profitClass(data.realized_pnl):'');
+ el.textContent=data.trade_count===0?'매도 기록 없음':known?signedAmount(data.realized_pnl)+(data.unresolved_count?' · 손익 기록 부족 '+data.unresolved_count+'건':''):'손익 기록 부족';el.className='stat-value '+(known?profitClass(data.realized_pnl):'');
  }catch{el.textContent='손익 조회 실패';}
 }
 async function loadCryptoRealizedPnlYears(){
@@ -1514,7 +1525,8 @@ async function loadStockDetailChart(row, days) {
 /* ---------------------------------------------------------
    거래내역(매수/매도) 히스토리
 --------------------------------------------------------- */
-function openTransactionHistory() {
+function openTransactionHistory(assetType='all') {
+  document.getElementById('txAssetTypeFilter').value=['crypto','domestic_stock','overseas_stock'].includes(assetType)?assetType:'all';
   document.getElementById('txHistoryModal').classList.remove('hidden');
   loadTransactionHistory();
 }
@@ -1649,13 +1661,13 @@ async function deleteTransaction(id) {
 /* ---------------------------------------------------------
    거래내역 화면에서 매도 거래 추가 (매도할 종목 먼저 선택)
 --------------------------------------------------------- */
-async function openSellPicker() {
+async function openSellPicker(assetType='all') {
   try {
     const res = await portfolioFetch(`${API_BASE}/holdings`);
     if (!res.ok) throw new Error('holdings API 응답 오류');
     const holdings = await res.json();
 
-    const sellable = holdings.filter((h) => h.quantity > 0);
+    const sellable = holdings.filter((h) => h.quantity > 0 && (assetType==='all'||!['crypto','domestic_stock','overseas_stock'].includes(assetType)||h.asset_type===assetType));
     if (sellable.length === 0) {
       alert('매도할 수 있는 보유 종목이 없어요.');
       return;
@@ -1789,6 +1801,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   loadCryptoGrowthChart();
   loadCryptoRealizedPnlYears();
   document.getElementById('cryptoGrowthRangeSelect')?.addEventListener('change',e=>loadCryptoGrowthChart(Number(e.target.value)));
+  document.getElementById('cryptoGrowthModeSelect')?.addEventListener('change',()=>loadCryptoGrowthChart(Number(document.getElementById('cryptoGrowthRangeSelect')?.value||365)));
   document.getElementById('cryptoRealizedPnlYearSelect')?.addEventListener('change',loadCryptoRealizedPnl);
 
   await loadInstitutionOptions();
@@ -1798,14 +1811,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   document.getElementById('addCashBtn').addEventListener('click', () => openCashForm(null));
   document.getElementById('addRealEstateBtn').addEventListener('click', () => openRealEstateForm(null));
-  document.getElementById('addCryptoBtn').addEventListener('click', openTransactionHistory);
-  document.getElementById('addStockBtn').addEventListener('click', openTransactionHistory);
+  document.getElementById('addCryptoBtn').addEventListener('click',()=>openTransactionHistory('crypto'));
+  document.getElementById('addStockBtn').addEventListener('click',()=>openTransactionHistory(document.getElementById('marketFilter').value));
   document.getElementById('refreshPricesBtn').addEventListener('click', refreshLivePrices);
   document.getElementById('txHistoryCloseBtn').addEventListener('click', closeTransactionHistory);
   document.getElementById('txTypeFilter').addEventListener('change', loadTransactionHistory);
   document.getElementById('txAssetTypeFilter').addEventListener('change', loadTransactionHistory);
-  document.getElementById('addBuyTxBtn').addEventListener('click', () => openHoldingForm(null, 'domestic_stock'));
-  document.getElementById('addSellTxBtn').addEventListener('click', openSellPicker);
+  document.getElementById('addBuyTxBtn').addEventListener('click',()=>{const type=document.getElementById('txAssetTypeFilter').value;openHoldingForm(null,type==='all'?'domestic_stock':type);});
+  document.getElementById('addSellTxBtn').addEventListener('click',()=>openSellPicker(document.getElementById('txAssetTypeFilter').value));
   document.getElementById('exportHoldingsBtn').addEventListener('click', exportHoldingsCsv);
   document.getElementById('exportTxHistoryBtn').addEventListener('click', exportTransactionsCsv);
 

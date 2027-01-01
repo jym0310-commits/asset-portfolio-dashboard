@@ -381,13 +381,13 @@
   <section class="charts-row wn-coin-charts" aria-label="코인 투자 현황">
     <div class="panel">
       <div class="panel-header">
-        <p class="panel-title">코인 평가금액 추이</p>
+        <p class="panel-title">코인 투자 흐름</p>
         <select id="cryptoGrowthRangeSelect" class="select-inline" aria-label="코인 평가금액 기간">
           <option value="30">1개월</option><option value="90">3개월</option><option value="180">6개월</option><option value="365" selected>1년</option><option value="730">2년</option>
         </select>
       </div>
-      <p class="wn-muted wn-chart-note">일별 평가금액 기록 · 매수·매도에 따라 달라지며 과거 손익률은 제공되지 않습니다.</p>
-      <div class="chart-canvas-wrap"><canvas id="cryptoGrowthChart" aria-label="코인 일별 평가금액 추이 차트"></canvas></div>
+      <div class="wn-chart-controls"><label for="cryptoGrowthModeSelect" class="wn-muted">표시 기준</label> <select id="cryptoGrowthModeSelect" class="select-inline"><option value="valuation">평가금액</option><option value="realized">실현손익 (+/−)</option></select></div><p id="cryptoFlowStatus" class="wn-muted wn-chart-note" role="status">일별 평가금액 기록 · 매수·매도에 따라 달라지며 과거 손익률은 제공되지 않습니다.</p>
+      <div class="chart-canvas-wrap"><canvas id="cryptoGrowthChart" aria-label="코인 평가금액 및 실현손익 흐름 차트"></canvas></div>
     </div>
     <div class="panel wn-coin-summary">
       <p class="panel-title">코인 총 보유 현황 (KRW)</p>

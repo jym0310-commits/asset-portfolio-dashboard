@@ -106,3 +106,9 @@
 @media(max-width:680px){.wn-overview,.wn-reconciliation{grid-template-columns:1fr;gap:12px}.wn-card{padding:16px;border-radius:13px}.wn-section-heading{margin-bottom:11px}.wn-section-heading h2{font-size:23px}.wn-section-heading p{font-size:13px}.wn-heading-actions{width:100%;justify-content:space-between}.wn-net{font-size:clamp(27px,8vw,39px)}.wn-metrics strong{font-size:18px}.wn-metrics>div+div{padding-left:10px}.wn-month-label{width:100%;justify-content:space-between}.wn-month-label .wn-input{max-width:65%}.wn-recon-form{border-left:0;border-top:1px solid #323247;padding:16px 0 0;margin-top:3px}.wn-actions .wn-button{flex:1;white-space:normal;font-size:13px;min-height:44px}.wn-debt-item{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px 8px}.wn-debt-item .wn-button{grid-column:1/-1;justify-self:end;min-height:44px}.wn-debt-item strong{font-size:15px}.wn-dialog-actions .wn-button{width:100%}.wn-month-heading{margin-top:22px}.wn-debt-amount{font-size:27px}.wn-debt-actions .wn-button{width:100%;min-height:44px}.wn-form-grid{gap:10px}.wn-form-grid label{font-size:13px}}
 @media(max-width:340px){.wn-form-grid{grid-template-columns:1fr}.wn-metrics strong{font-size:16px}}
 @media(prefers-reduced-motion:reduce){.wn-button,.wn-meter span{transition:none}}
+
+.wn-chart-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0 4px}
+
+.wn-coin-summary .stat-subvalue.value-down{color:var(--c-loss)}
+.wn-coin-summary .stat-subvalue.value-up{color:var(--c-profit)}
+.wn-coin-summary .stat-subvalue:not(.value-up):not(.value-down){color:var(--text-dim)}
