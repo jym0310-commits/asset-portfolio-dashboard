@@ -121,7 +121,7 @@
       <ul id="wealthDebtList" class="wn-debt-list"><li>조회 중…</li></ul>
     </details>
     <div class="wn-section-heading wn-month-heading">
-      <div><h2>월간 자산 결산</h2><p>순저축·투자손익·환율 등의 영향을 따로 기록합니다.</p></div>
+      <div><h2>월간 자산 결산</h2><p>자산 기록을 기준으로 한 달의 변화와 자산 배분을 확인하세요.</p></div>
       <div class="wn-month-label" role="group" aria-labelledby="wealthMonthLabel">
         <span id="wealthMonthLabel">결산 기준 월</span>
         <input id="wealthMonth" type="hidden">
@@ -132,6 +132,7 @@
         </button>
       </div>
     </div>
+    <div class="wn-month-overview">
     <article class="wn-card wn-recon-card">
       <div class="wn-card-head"><h3>순자산 변동</h3><span id="wealthMonthStatus" class="wn-badge">조회 중…</span></div>
       <div id="wealthMonthError" class="wn-notice wn-error" role="alert" hidden></div>
@@ -143,12 +144,31 @@
             <div><span>월말 순자산</span><strong id="wealthClosing">미확인</strong><small id="wealthClosingSource"></small></div>
           </div>
           <p class="wn-muted" id="wealthMonthExplanation">기존 자산∙부채 기록과 확인된 결산 데이터를 불러옵니다.</p>
+          <div class="wn-composition-heading"><span>변동 구성</span><small id="wealthCompositionNote">확인된 변동 절댓값 기준</small></div>
+          <div id="wealthComposition" class="wn-composition" aria-hidden="true"></div>
           <div id="wealthFlowRows" class="wn-flow-list"></div>
+          <p class="wn-muted" id="wealthAutomaticCoverage" role="status"></p>
           <p id="wealthUnclassified" class="wn-remainder">미분류 변동: 미확인</p>
           <section class="wn-cash-movement" aria-label="자동 집계 현금 잔액 증감"><div class="wn-cash-movement-head"><span>현금 잔액 증감 <small>자동 집계</small></span><strong id="wealthCashMovement" aria-live="polite">조회 중</strong></div><p class="wn-muted" id="wealthCashMovementNote">현금 계좌의 잔액 변동이 자동 집계됩니다.</p></section>
         </div>
-        <form id="wealthReconciliationForm" class="wn-recon-form" novalidate>
-          <h3>변동 원인 기록</h3>
+      </div>
+    </article>
+    <article class="wn-card wn-allocation-card" aria-labelledby="wealthAllocationTitle">
+      <div class="wn-card-head"><h3 id="wealthAllocationTitle">자산 배분</h3><span class="wn-badge">부채 차감 전</span></div>
+      <p class="wn-muted" id="wealthAllocationSource">기준월 자산 내역 조회 중</p>
+      <div class="wn-allocation-chart">
+        <div id="wealthAllocationDonut" class="wn-allocation-donut" aria-hidden="true"></div>
+        <div class="wn-allocation-center"><span>자산 장부 합계</span><strong id="wealthAllocationTotal">미확인</strong></div>
+      </div>
+      <div id="wealthAllocationRows" class="wn-allocation-list"></div>
+      <p id="wealthAllocationNote" class="wn-muted" role="status">확인된 기준일 자료만 표시합니다.</p>
+    </article>
+    </div>
+    <details id="wealthAdvanced" class="wn-card wn-advanced">
+      <summary>기존 기록 및 월 마감 관리</summary>
+      <p class="wn-muted">자동 집계와 별도로 저장된 결산 기록을 확인·보완하거나 이전 월을 마감할 수 있습니다. 기존 기록은 그대로 유지됩니다.</p>
+      <form id="wealthReconciliationForm" class="wn-recon-form" novalidate>
+          <h3>기존 수동 기록 (선택 사항)</h3>
           <p class="wn-muted">금액이 확실한 항목만 원 단위로 입력하세요. 빈칸은 미확인으로 유지되며 0원과 다릅니다.</p>
           <div class="wn-form-grid">
             <label>순저축 (원)<input id="wealthContribution" class="wn-input" type="text" inputmode="decimal" placeholder="미확인" maxlength="22" autocomplete="off"><small>외부 순유입·순유출</small></label>
@@ -174,9 +194,8 @@
             <button type="button" id="wealthMonthClose" class="wn-button wn-secondary" disabled>월 마감 확정</button>
           </div>
           <p class="wn-muted" id="wealthCloseNote">지난달까지의 기록만 마감할 수 있습니다. 마감된 기록은 수정되지 않습니다.</p>
-        </form>
-      </div>
-    </article>
+      </form>
+    </details>
   </section>
 
   <dialog id="wealthMonthPicker" class="wn-month-dialog" aria-labelledby="wealthMonthPickerTitle">
