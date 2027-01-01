@@ -51,5 +51,25 @@ test('verified automatic monthly attribution, external flows, allocation, immuta
  assert.equal(A.portfolioReturn(opening,close,[]).investment_return_krw,undefined);
  const noQuote=day2+86400000*5;
  assert.equal(A.valuation(owner,noQuote).complete,false);
+ // No previous-month boundary: a real earlier day provides strictly partial coverage.
+ const partialOwner=db.prepare("INSERT INTO users(email,password_hash) VALUES('partial@example.invalid','fixture')").run().lastInsertRowid;
+ db.prepare("INSERT INTO holdings(user_id,symbol,name,asset_type,currency,quantity,avg_price) VALUES(?,'KRWTEST','fixture','domestic_stock','KRW',2,100)").run(partialOwner);
+ const mid=Date.parse('2020-02-15T12:00:00Z');
+ function localQuote(day,price){const at=new Date(day).toISOString();Q.recordQuote('KRWTEST','domestic_stock',at.slice(0,10),price,at,'fixture',at);}
+ localQuote(mid,100);A.capture(partialOwner,mid);
+ localQuote(day2,130);A.capture(partialOwner,day2);
+ const partial=W.reconciliation(partialOwner,'2020-02',Date.parse('2020-03-01T12:00:00Z'));
+ assert.equal(partial.automatic.investment_coverage,'partial');
+ assert.equal(partial.automatic.partial_from,'2020-02-15');assert.equal(partial.automatic.partial_captured_at,new Date(mid).toISOString());
+ assert.equal(partial.automatic.investment_return_krw,60);assert.equal(partial.automatic.fx_krw,0);
+ assert.match(partial.automatic.source_labels.investment_return_krw,/부분 손익/);
+ assert.match(partial.automatic.coverage_note,/월 전체 수익이 아니/);
+ const manualPartial=W.saveDraft(partialOwner,'2020-02',{investment_return_krw:77},Date.parse('2020-03-01T12:00:00Z'));
+ assert.equal(manualPartial.automatic.investment_return_krw,77);assert.equal(manualPartial.automatic.partial_investment_return_krw,60);assert.equal(manualPartial.automatic.partial_preserves_manual,true);
+ assert.equal(manualPartial.automatic.fx_krw,null);
+ const onlyDay=db.prepare("INSERT INTO users(email,password_hash) VALUES('same-day@example.invalid','fixture')").run().lastInsertRowid;
+ A.capture(onlyDay,day2);
+ const noPartial=W.reconciliation(onlyDay,'2020-02',Date.parse('2020-03-01T12:00:00Z'));
+ assert.equal(noPartial.automatic.investment_coverage,'unknown');assert.equal(noPartial.automatic.investment_return_krw,null);assert.equal(noPartial.automatic.partial_from,null);
  db.close();
 });
