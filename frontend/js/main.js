@@ -511,6 +511,7 @@ async function loadCashTable() {
           <td>${escapeHtml(r.currency)}</td>
           <td>${Number(r.balance).toLocaleString('ko-KR',{maximumFractionDigits:8})}</td>
           <td class="action-cell">
+            <button class="btn btn-sm btn-primary" type="button" ${document.getElementById('portfolioSwitchSelect').selectedOptions[0]?.textContent.includes('(읽기 전용)')?'disabled':''} onclick="openCashDeltaForm(cashRowCache[${r.id}])">입출금 +/-</button>
             <button class="btn btn-sm btn-edit" onclick="openCashForm(cashRowCache[${r.id}])">수정</button>
             <button class="btn btn-sm btn-danger" onclick="deleteCash(${r.id})">삭제</button>
           </td>
@@ -1045,6 +1046,7 @@ function openCashForm(row) {
     <div class="form-field">
       <label>잔액</label>
       <input name="balance" type="number" step="any" required value="${escapeHtml(isEdit ? row.balance : 0)}">
+      <p class="field-hint">변경된 잔액은 이번 달 현금 변동에 미분류로 자동 기록됩니다. 실제 외부 입출금은 저장 후 입출금 기능을 이용하세요.</p>
     </div>
   `;
 
@@ -1057,7 +1059,7 @@ function openCashForm(row) {
 
     const savedRes = await portfolioFetch(url, {
       method,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key':modalOperationId },
       body: JSON.stringify(payload),
     });
     await requireSaved(savedRes);
@@ -1067,8 +1069,39 @@ function openCashForm(row) {
   });
 }
 
+function openCashDeltaForm(row) {
+  if(!row||!['KRW','USD'].includes(row.currency)){alert('지원되는 통화의 계좌를 선택해주세요.');return;}
+  const fieldsHtml=`
+    <div class="form-field"><label>계좌</label>
+      <input disabled value="${escapeHtml(row.account_name)} · ${escapeHtml(row.currency)}">
+      <p class="field-hint">현재 잔액: ${Number(row.balance).toLocaleString('ko-KR',{maximumFractionDigits:8})} ${escapeHtml(row.currency)}</p>
+    </div>
+    <div class="form-field"><label>방향</label>
+      <select name="direction"><option value="add">+ 입금 (잔액 증가)</option><option value="subtract">− 출금 (잔액 감소)</option></select>
+    </div>
+    <div class="form-field"><label>금액 (${escapeHtml(row.currency)})</label><input name="amount" type="number" min="0.00000001" step="any" required inputmode="decimal" placeholder="0"></div>
+    <div class="form-field"><label>현금 변동 유형</label>
+      <select name="classification"><option value="unclassified" selected>미분류 (기본)</option><option value="external">외부 실제 입출금</option><option value="transfer">내 계좌·투자 간 이동</option><option value="correction">잔액·장부 보정</option></select>
+      <p class="field-hint">계좌·투자 간 이동이나 보정은 순저축·지출로 자동 계산하지 않습니다.</p>
+    </div>
+    <div class="form-field"><label><input type="checkbox" name="external_confirmed"> 외부 실제 입출금 선택 시: 포트폴리오 밖에서 실제로 들어오거나 나간 금액임을 확인합니다.</label>
+      <p class="field-hint">기록은 이번 달 순자산 변동에 별도로 표시되며 기존 순저축 입력값을 덮어쓰지 않습니다.</p>
+    </div>`;
+  openModal('현금 입출금',fieldsHtml,async(formData)=>{
+    const amount=Number(formData.get('amount')),classification=String(formData.get('classification'));
+    if(!Number.isFinite(amount)||amount<=0)throw Error('0보다 큰 금액을 입력해주세요.');
+    const external_confirmed=formData.has('external_confirmed');
+    if(classification==='external'&&!external_confirmed)throw Error('실제 외부 입출금 여부를 확인해주세요.');
+    const payload={amount,direction:String(formData.get('direction')),classification,external_confirmed,currency:row.currency};
+    await requireSaved(await portfolioFetch(API_BASE+'/cash/'+encodeURIComponent(row.id)+'/delta',{
+      method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':modalOperationId},body:JSON.stringify(payload),
+    }));
+    closeModal();refreshAll();
+  });
+}
+
 async function deleteCash(id) {
-  if (!confirm('이 현금 계좌를 삭제하시겠습니까?')) return;
+  if (!confirm('이 현금 계좌를 삭제하시겠습니까? 장부 잔액 제거는 이번 달 미분류 현금 변동으로 기록되며 실제 지출로 분류되지 않습니다.')) return;
   try { await requireSaved(await portfolioFetch(`${API_BASE}/cash/${id}`, { method: 'DELETE' })); } catch(err) { alert(err.message); return; }
   refreshAll();
 }

@@ -168,6 +168,27 @@
       return row;
     }));
     text('wealthUnclassified','미분류 변동: '+signed(d?.unclassified_krw));
+    renderCashMovement(d);
+  }
+  function renderCashMovement(d){
+    // This cash ledger is informative, separate from confirmed monthly reconciliation categories.
+    const movement=d?.cash_movement;
+    if($('wealthCashMovement')){
+      const net=$('wealthCashMovement'),note=$('wealthCashMovementNote');
+      if(!movement?.entry_count){
+        setSigned(net,null);net.textContent=d?'기록 없음':'조회 중';
+        if(note)note.textContent='앞으로 현금 계좌 추가·입출금·잔액 수정·삭제 시 자동 기록됩니다. 이전 기록은 추정하지 않습니다.';
+      }else{
+        setSigned(net,movement.net_krw);
+        if(!hasNumber(movement.net_krw))net.textContent='환산 미확인';
+        const detail=[movement.entry_count+'건 · '+movement.coverage_since+'부터 기록',hasNumber(movement.inflow_krw)?'증가 '+signed(movement.inflow_krw):'',hasNumber(movement.outflow_krw)?'감소 '+signed(movement.outflow_krw):'',
+          hasNumber(movement.unclassified_krw)&&movement.unclassified_krw!==0?'미분류 '+signed(movement.unclassified_krw):'',hasNumber(movement.external_krw)&&movement.external_krw!==0?'외부 입출금 '+signed(movement.external_krw):'',
+          hasNumber(movement.transfer_krw)&&movement.transfer_krw!==0?'계좌·투자 이동 '+signed(movement.transfer_krw):'',hasNumber(movement.correction_krw)&&movement.correction_krw!==0?'잔액 보정 '+signed(movement.correction_krw):''];
+        if(movement.unconverted_count){detail.push('환율 미확인 '+movement.unconverted_count+'건'+(hasNumber(movement.known_net_krw)?' · 환산 확인분 '+signed(movement.known_net_krw):''));}
+        detail.push('순저축 입력값과 별도 집계됩니다. 이동·보정은 지출 또는 수익으로 계산하지 않습니다.');
+        if(note)note.textContent=detail.filter(Boolean).join(' · ');
+      }
+    }
   }
   function renderMonth(d){
     state.monthData=d;
@@ -204,7 +225,7 @@
       const d=await api('/api/reconciliations/'+encodeURIComponent(selected));
       if(gen!==state.monthGeneration||selected!==state.month)return;
       // An edit begun after the request started must never be overwritten by an automatic refresh.
-      if(!force&&state.monthDirty){setMonthControls();return;}
+      if(!force&&state.monthDirty){renderCashMovement(d);setMonthControls();return;}
       notice('wealthMonthError','');renderMonth(d);
     }catch(err){
       if(gen!==state.monthGeneration||selected!==state.month)return;
@@ -312,7 +333,7 @@
     renderMonth(null);text('wealthMonthStatus','조회 중…');
     void loadWealth();void loadMonth(true);
   }
-  function refresh(){if(!state.ready)return;void loadWealth();void loadMonth(false);}
+  function refresh(){if(!state.ready)return;void loadWealth();if(state.monthDirty&&!state.monthBusy&&validMonth(state.month)){const selected=state.month,gen=++state.monthGeneration;void api('/api/reconciliations/'+encodeURIComponent(selected)).then(d=>{if(gen===state.monthGeneration&&selected===state.month)renderCashMovement(d);}).catch(()=>{});}else void loadMonth(false);}
   $('wealthReloadBtn').addEventListener('click',refresh);
   $('wealthDebtAdd').addEventListener('click',()=>openDebt(null));
   $('wealthDebtCancel').addEventListener('click',closeDebt);

@@ -1,4 +1,5 @@
 const { db } = require('../db');
+const { summarizeCashMovements }=require('./cashMovement');
 const { getCachedUsdKrwRate, getLastUpdatedAt } = require('./exchangeRateService');
 
 // A historical KST month boundary is not the same as the server's UTC day.
@@ -226,11 +227,12 @@ function findClose(owner,month){
 function reconciliation(owner,month,now=Date.now()){
   const range=monthRange(month,now);
   const row=findClose(owner,month)||{};
+  const cash_movement=summarizeCashMovements(owner,month);
   if(row.status==='closed'){
     const opening={as_of:row.opening_as_of,net_assets_krw:row.opening_net_assets_krw,source:row.opening_source};
     const closing={as_of:row.closing_as_of,net_assets_krw:row.closing_net_assets_krw,source:row.closing_source};
     return {
-      month,status:'closed',opening,closing,...classify(opening.net_assets_krw,closing.net_assets_krw,row),
+      month,status:'closed',opening,closing,cash_movement,...classify(opening.net_assets_krw,closing.net_assets_krw,row),
       can_close:false,requires_confirmation:false,warnings:JSON.parse(row.close_warnings_json||'[]'),
       manual_opening_net_assets_krw:row.manual_opening_net_assets_krw,manual_closing_net_assets_krw:row.manual_closing_net_assets_krw,
       closed_at:row.closed_at,completed_month:true,
@@ -252,7 +254,7 @@ function reconciliation(owner,month,now=Date.now()){
   const confirm=accounting.unknown_fields.length>0||accounting.unclassified_krw!==0||
     opening.source==='legacy_snapshot'||closing.source==='legacy_snapshot';
   return {
-    month,status:'draft',opening,closing,...accounting,can_close:canClose,
+    month,status:'draft',opening,closing,cash_movement,...accounting,can_close:canClose,
     requires_confirmation:canClose&&confirm,warnings:[...new Set(warnings)],closed_at:null,
     completed_month:range.completed,manual_opening_net_assets_krw:row.manual_opening_net_assets_krw??null,
     manual_closing_net_assets_krw:row.manual_closing_net_assets_krw??null,

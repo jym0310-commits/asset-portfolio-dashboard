@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { db } = require('../db');
+const { kstDay }=require('../services/cashMovement');
 const { toKRW } = require('../config');
 const { getQuoteForHolding,evaluateHolding,getFxStatus }=require('../services/quoteQuality');
 const { requireAuth } = require('../middleware/requireAuth');
@@ -46,10 +47,10 @@ router.get('/', (req, res) => {
   const baseline = db
     .prepare(
       `SELECT * FROM net_worth_snapshots
-       WHERE user_id = ? AND snapshot_date < date('now')
+       WHERE user_id = ? AND snapshot_date < ?
        ORDER BY snapshot_date DESC LIMIT 1`
     )
-    .get(userId);
+    .get(userId,kstDay(now));
 
   const cashChange = computeChange(cash, baseline?.cash_total);
   const realEstateChange = computeChange(realEstate, baseline?.real_estate_total);

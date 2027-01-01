@@ -1,4 +1,5 @@
 const { db } = require('../db');
+const { kstDay }=require('./cashMovement');
 const { getDomesticPrice, getOverseasPrice } = require('./kisApi');
 const { getTickerQuotes } = require('./upbitApi');
 const { toKRW } = require('../config');
@@ -54,7 +55,7 @@ async function refreshAllPrices(ownerId = null) {
 function snapshotNetWorth(userId) {
   const currencies=[]; for(const table of ['cash_accounts','real_estates','insurances','holdings']) currencies.push(...db.prepare('SELECT DISTINCT currency FROM '+table+' WHERE user_id=?').all(userId).map(r=>String(r.currency).trim().toUpperCase()));
   if(currencies.some(c=>!['KRW','USD'].includes(c)) || (currencies.includes('USD')&&getFxStatus().status!=='recent')) return; // avoid recording an unverified snapshot
-  const today = new Date().toISOString().slice(0, 10);
+  const today = kstDay();
 
   const cash = db.prepare('SELECT currency, SUM(balance) AS amount FROM cash_accounts WHERE user_id = ? GROUP BY currency').all(userId).reduce((sum,row)=>sum+toKRW(row.amount,String(row.currency).trim().toUpperCase()),0);
   const realEstate = db.prepare('SELECT currency, SUM(balance) AS amount FROM real_estates WHERE user_id = ? GROUP BY currency').all(userId).reduce((sum,row)=>sum+toKRW(row.amount,String(row.currency).trim().toUpperCase()),0);
