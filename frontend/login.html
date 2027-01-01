@@ -39,12 +39,40 @@
       </div>
 
       <div class="auth-tabs">
-        <button class="auth-tab active" id="loginTabBtn">로그인</button>
-        <button class="auth-tab" id="signupTabBtn">회원가입</button>
+        <button class="auth-tab active" id="loginTabBtn" type="button" aria-pressed="true">로그인</button>
+        <button class="auth-tab" id="signupTabBtn" type="button" aria-pressed="false">회원가입</button>
       </div>
 
+      <!-- 가입 동의는 이메일과 소셜 가입에 공통으로 적용합니다. -->
+      <div class="terms-box hidden" id="signupTermsBox">
+        <label class="terms-row terms-row-all">
+          <input type="checkbox" id="agreeAllCheckbox">
+          <span>필수 약관에 모두 동의</span>
+        </label>
+        <div class="terms-divider"></div>
+        <label class="terms-row">
+          <input type="checkbox" class="terms-required" id="agreeTermsCheckbox">
+          <span>[필수] <a href="legal/terms.html" target="_blank" rel="noopener">이용약관</a> 동의</span>
+        </label>
+        <label class="terms-row">
+          <input type="checkbox" class="terms-required" id="agreePrivacyCheckbox">
+          <span>[필수] <a href="legal/privacy.html" target="_blank" rel="noopener">개인정보 수집·이용</a> 동의</span>
+        </label>
+      </div>
+
+      <section id="authMethods" class="auth-methods" data-mode="login" data-version="0" aria-label="인증 방법">
+        <p id="oauthLoginMessage" class="auth-error hidden" role="status" aria-live="polite"></p>
+        <div class="auth-choice-buttons">
+          <button type="button" class="btn auth-submit oauth-button oauth-google" id="googleAuthBtn" disabled>Google로 로그인</button>
+          <button type="button" class="btn auth-submit oauth-button oauth-kakao" id="kakaoAuthBtn" disabled>카카오로 로그인</button>
+          <button type="button" class="btn auth-submit oauth-button auth-email-choice" id="emailAuthBtn" aria-expanded="false" aria-controls="loginForm">이메일로 로그인</button>
+        </div>
+        <p id="oauthAvailability" class="field-hint auth-availability" role="status">소셜 로그인 사용 가능 여부를 확인하고 있어요.</p>
+        <p id="oauthLoginHint" class="field-hint auth-mode-hint">처음이라면 회원가입 탭에서 가입하세요.</p>
+      </section>
+
       <!-- 로그인 폼 -->
-      <form id="loginForm" class="auth-form">
+      <form id="loginForm" class="auth-form hidden">
         <div class="form-field">
           <label>이메일</label>
           <input type="email" name="email" required autocomplete="email">
@@ -57,7 +85,7 @@
         <button type="submit" class="btn btn-primary auth-submit">로그인</button>
       </form>
 
-      <p class="auth-link-row" id="forgotPasswordRow">
+      <p class="auth-link-row hidden" id="forgotPasswordRow">
         <a href="#" id="forgotPasswordLink">비밀번호를 잊으셨나요?</a>
       </p>
 
@@ -90,37 +118,10 @@
           <input type="password" name="password" required minlength="8" autocomplete="new-password">
         </div>
 
-        <div class="terms-box">
-          <label class="terms-row terms-row-all">
-            <input type="checkbox" id="agreeAllCheckbox">
-            <span>필수 약관에 모두 동의</span>
-          </label>
-          <div class="terms-divider"></div>
-          <label class="terms-row">
-            <input type="checkbox" class="terms-required" id="agreeTermsCheckbox">
-            <span>[필수] <a href="legal/terms.html" target="_blank">이용약관</a> 동의</span>
-          </label>
-          <label class="terms-row">
-            <input type="checkbox" class="terms-required" id="agreePrivacyCheckbox">
-            <span>[필수] <a href="legal/privacy.html" target="_blank">개인정보 수집·이용</a> 동의</span>
-          </label>
-        </div>
-
         <p class="auth-error hidden" id="signupError"></p>
         <button type="submit" class="btn btn-primary auth-submit" id="signupSubmitBtn" disabled>회원가입</button>
       </form>
 
-      <div id="oauthLogin" class="hidden">
-        <p class="auth-link-row" id="oauthHeading">소셜 계정으로 로그인</p>
-        <p id="oauthLoginMessage" class="auth-error hidden" role="status"></p>
-        <div id="oauthSignupConsent" class="terms-box hidden">
-          <label class="terms-row"><input type="checkbox" id="oauthSignupTerms"><span>[필수] <a href="legal/terms.html" target="_blank" rel="noopener">이용약관</a> 동의</span></label>
-          <label class="terms-row"><input type="checkbox" id="oauthSignupPrivacy"><span>[필수] <a href="legal/privacy.html" target="_blank" rel="noopener">개인정보 수집·이용</a> 동의</span></label>
-          <p class="field-hint">기존 자산 기록이 있다면 새로 가입하지 말고 기존 계정으로 로그인한 뒤 연결하세요.</p>
-        </div>
-        <div id="oauthLoginButtons" class="auth-form"></div>
-        <p class="field-hint" id="oauthLoginHint">처음이라면 회원가입 탭에서 Google·카카오로 가입하세요.</p>
-      </div>
       <p class="auth-hint">현금·부동산·주식·코인까지, 내 자산을 한눈에</p>
     </div>
   </div>
