@@ -141,7 +141,7 @@
       notice('wealthError',fetchError(err));
     }finally{if(gen===state.wealthGeneration)$('wealthReloadBtn').disabled=false;}
   }
-  const sources={closed_snapshot:'마감 기록',legacy_snapshot:'기존 스냅샷',snapshot:'기존 스냅샷',live:'현재 자산 조회',manual:'확인 후 직접 입력',missing:'정확한 기준일 자료 없음'};
+  const sources={verified_detail:'기준일 상세 기록',closed_snapshot:'마감 기록',legacy_snapshot:'기존 스냅샷',snapshot:'기존 스냅샷',live:'현재 자산 조회',manual:'확인 후 직접 입력',missing:'정확한 기준일 자료 없음'};
   function boundarySource(b){
     if(!b)return '기준일 자료 없음';
     const desc=sources[b.source]||'기준일 자료 미확인';
@@ -157,18 +157,62 @@
     $('wealthDraftSave').textContent=state.monthBusy?'처리 중…':'결산 저장';
     $('wealthMonthClose').textContent=d?.status==='closed'?'마감 완료':'월 마감 확정';
   }
+  function displayFlow(d,key){
+    const automatic=d?.automatic, manual=d?.[key];
+    if(d?.status==='closed')return {value:manual,source:hasNumber(manual)?'마감 확정 기록':'마감 시 미확인'};
+    if(hasNumber(automatic?.[key]))return {value:automatic[key],source:String(automatic.source_labels?.[key]||'자동 집계')};
+    if(hasNumber(manual))return {value:manual,source:'기존 직접 기록'};
+    return {value:null,source:String(automatic?.source_labels?.[key]||'확인 가능한 기록 없음')};
+  }
   function renderFlows(d){
-    const amounts=fields.map(([k])=>d?.[k]); const magnitude=amounts.reduce((sum,n)=>sum+(hasNumber(n)?Math.abs(n):0),0);
-    $('wealthFlowRows').replaceChildren(...fields.map(([key,id,name,color])=>{
-      const row=el('div','wn-flow-row'),label=el('span'),swatch=el('span','wn-swatch');
-      swatch.style.background=color;label.append(swatch,el('span','',name));
-      const value=el('strong');setSigned(value,d?.[key]);row.append(label,value);
-      if(hasNumber(d?.[key])&&magnitude>0){const bar=el('div','wn-flow-meter'),fill=el('span');
-        bar.setAttribute('aria-hidden','true');fill.style.width=(Math.abs(d[key])/magnitude*100)+'%';fill.style.background=color;bar.append(fill);row.append(bar);}
+    const amounts=fields.map(([k])=>displayFlow(d,k));
+    const magnitude=amounts.reduce((sum,item)=>sum+(hasNumber(item.value)?Math.abs(item.value):0),0);
+    const composition=$('wealthComposition');composition.replaceChildren();
+    const rows=fields.map(([key,id,name,color],i)=>{
+      const item=amounts[i], row=el('div','wn-flow-row'),label=el('div','wn-flow-label'),swatch=el('span','wn-swatch'),description=el('div','wn-flow-description');
+      swatch.style.background=color;description.append(el('strong','',name),el('small','',item.source));label.append(swatch,description);
+      const value=el('strong','wn-flow-value');setSigned(value,item.value);row.append(label,value);
+      if(magnitude>0&&hasNumber(item.value)&&item.value!==0){
+        const segment=el('span');segment.style.flexGrow=String(Math.abs(item.value));segment.style.background=color;composition.append(segment);
+      }
       return row;
-    }));
-    text('wealthUnclassified','미분류 변동: '+signed(d?.unclassified_krw));
+    });
+    $('wealthFlowRows').replaceChildren(...rows);
+    text('wealthCompositionNote',magnitude>0?'확인된 항목의 변동 절댓값 비율':'확인된 변동 없음');
+    text('wealthAutomaticCoverage',d?.status==='closed'?'마감 당시 저장된 변동 원인만 표시됩니다.':String(d?.automatic?.coverage_note||'확인 가능한 기록만 표시되며 미확인 금액은 0원으로 간주하지 않습니다.'));
+    const known=amounts.filter(x=>hasNumber(x.value));
+    const residual=d?.status==='closed'?d?.unclassified_krw:hasNumber(d?.change_krw)&&known.length?d.change_krw-known.reduce((sum,x)=>sum+x.value,0):null;
+    text('wealthUnclassified',(known.length<amounts.length?'미분류·미확인 잔여: ':'미분류 변동: ')+signed(residual));
+    renderAllocation(d);
     renderCashMovement(d);
+  }
+  const allocationColors={'현금':'#9d89ef','국내주식':'#dc8bb3','해외주식':'#efbc76','코인':'#7cb8df','부동산':'#78c9ad','보험':'#bbc99d'};
+  function renderAllocation(d){
+    const auto=d?.automatic||{},items=Array.isArray(auto.allocation)?auto.allocation:Array.isArray(d?.allocation)?d.allocation:[];
+    const total=auto.allocation_total_krw??d?.allocation_total_krw,asOf=auto.allocation_as_of??d?.allocation_as_of,source=auto.allocation_source??d?.allocation_source;
+    const allocationSource={verified_detail:'기준일 상세 기록',live:'현재 장부',snapshot:'기준일 스냅샷',closed_snapshot:'마감 스냅샷',legacy_snapshot:'기존 스냅샷',missing:'자료 없음'}[source]||source;
+    const donut=$('wealthAllocationDonut');donut.style.background='';
+    text('wealthAllocationTotal',won(total));
+    text('wealthAllocationSource',items.length?[asOf,allocationSource].filter(Boolean).join(' · ')||'기준월 확인 자료':'정확한 기준월 자산 배분 자료 없음');
+    const colors=['#9d89ef','#dc8bb3','#efbc76','#7cb8df','#78c9ad','#bbc99d'];
+    const normalized=items.map((item,i)=>{const label=String(item.label||'기타'),color=allocationColors[label.replace(/\\s/g,'')]||colors[i%colors.length];return {label,color,amount:item.amount_krw,percent:item.percent};});
+    const rows=normalized.map(item=>{
+      const row=el('div','wn-allocation-row'),label=el('span'),dot=el('span','wn-allocation-dot');dot.style.background=item.color;
+      label.append(dot,el('span','',item.label));row.append(label,el('strong','',won(item.amount)),el('span','wn-allocation-percent',hasNumber(item.percent)&&item.percent>=0?new Intl.NumberFormat('ko-KR',{maximumFractionDigits:1}).format(item.percent)+'%':'—'));return row;
+    });
+    $('wealthAllocationRows').replaceChildren(...rows);
+    const valid=normalized.filter(x=>hasNumber(x.amount)&&x.amount>0&&hasNumber(x.percent)&&x.percent>0);
+    const percentTotal=valid.reduce((sum,x)=>sum+x.percent,0);
+    // Draw only complete, server-backed proportions (tolerate one-decimal rounding).
+    if(valid.length&&Math.abs(percentTotal-100)<1&&normalized.every(x=>hasNumber(x.amount)&&x.amount>=0&&hasNumber(x.percent))){
+      let pos=0;donut.style.background='conic-gradient('+valid.map(x=>{const start=pos;pos+=x.percent/percentTotal*100;return x.color+' '+start+'% '+pos+'%';}).join(',')+')';
+    }
+    const note=['등록 부채 추가 차감 전 장부 기준'];
+    if(auto.allocation_warning)note.push(String(auto.allocation_warning));
+    if(!items.length)note.push('기준일 자료가 부족하여 임의 배분하지 않습니다.');
+    else if(normalized.some(x=>hasNumber(x.amount)&&x.amount<0))note.push('음수 잔액이 포함되어 구성 비율은 표시하지 않습니다.');
+    else if(normalized.some(x=>!hasNumber(x.amount)||!hasNumber(x.percent))||!valid.length||Math.abs(percentTotal-100)>=1)note.push('확인되지 않은 비율은 임의 계산하지 않습니다.');
+    text('wealthAllocationNote',note.join(' · '));
   }
   function renderCashMovement(d){
     // This cash ledger is informative, separate from confirmed monthly reconciliation categories.
@@ -185,7 +229,7 @@
           hasNumber(movement.unclassified_krw)&&movement.unclassified_krw!==0?'미분류 '+signed(movement.unclassified_krw):'',hasNumber(movement.external_krw)&&movement.external_krw!==0?'외부 입출금 '+signed(movement.external_krw):'',
           hasNumber(movement.transfer_krw)&&movement.transfer_krw!==0?'계좌·투자 이동 '+signed(movement.transfer_krw):'',hasNumber(movement.correction_krw)&&movement.correction_krw!==0?'잔액 보정 '+signed(movement.correction_krw):''];
         if(movement.unconverted_count){detail.push('환율 미확인 '+movement.unconverted_count+'건'+(hasNumber(movement.known_net_krw)?' · 환산 확인분 '+signed(movement.known_net_krw):''));}
-        detail.push('순저축 입력값과 별도 집계됩니다. 이동·보정은 지출 또는 수익으로 계산하지 않습니다.');
+        detail.push('현금 증감 자체는 순저축·투자수익이 아닙니다. 이동·보정은 별도로 구분됩니다.');
         if(note)note.textContent=detail.filter(Boolean).join(' · ');
       }
     }
@@ -193,7 +237,7 @@
   function renderMonth(d){
     state.monthData=d;
     state.monthDirty=false;
-    text('wealthMonthStatus',!d?'조회 불가':d.status==='closed'?'마감 완료':'작성 중');
+    text('wealthMonthStatus',!d?'조회 불가':d.status==='closed'?'마감 완료':'자동 조회');
     setSigned($('wealthChange'),d?.change_krw);
     text('wealthOpening',won(d?.opening?.net_assets_krw));text('wealthOpeningSource',boundarySource(d?.opening));
     text('wealthClosing',won(d?.closing?.net_assets_krw));text('wealthClosingSource',boundarySource(d?.closing));
@@ -237,7 +281,7 @@
     if(!validMonth(value)){notice('wealthMonthError','올바른 지난 월 또는 이번 달을 선택해주세요.');$('wealthMonth').value=state.month;return;}
     if(state.monthBusy){$('wealthMonth').value=state.month;return;}
     if(state.monthDirty&&!window.confirm('저장하지 않은 결산 기록이 있습니다. 다른 달로 이동할까요?')){$('wealthMonth').value=state.month;return;}
-    state.month=value;state.monthDirty=false;state.monthData=null;++state.monthGeneration;
+    $('wealthAdvanced').open=false;state.month=value;state.monthDirty=false;state.monthData=null;++state.monthGeneration;
     text('wealthMonthWriteMessage','');renderMonth(null);text('wealthMonthStatus','조회 중…');void loadMonth(true);
   }
   function markDirty(){
@@ -326,7 +370,7 @@
     if(!Number.isSafeInteger(id)||id<=0||typeof portfolioFetch!=='function'||Number(activePortfolioOwnerId)!==id)return;
     if(state.ready&&state.ownerId===id){state.canEdit=context.canEdit===true;$('wealthReadOnly').hidden=state.canEdit;$('wealthDebtAdd').disabled=!state.canEdit;setMonthControls();refresh();return;}
     ++state.wealthGeneration;++state.monthGeneration;
-    state.ownerId=id;state.canEdit=context.canEdit===true;state.ready=true;state.monthDirty=false;state.monthBusy=false;state.debtBusy=false;
+    $('wealthAdvanced').open=false;state.ownerId=id;state.canEdit=context.canEdit===true;state.ready=true;state.monthDirty=false;state.monthBusy=false;state.debtBusy=false;
     if($('wealthDebtDialog').open)closeDebt();renderWealth(null,null);notice('wealthError','');notice('wealthMonthError','');
     $('wealthDashboard').hidden=false;$('wealthReadOnly').hidden=state.canEdit;$('wealthDebtAdd').disabled=!state.canEdit;
     state.month=today().slice(0,7);$('wealthMonth').value=state.month;$('wealthMonth').max=state.month;
