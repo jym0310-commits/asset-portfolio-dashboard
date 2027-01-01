@@ -245,7 +245,7 @@
       state.month===today().slice(0,7)?'이번 달은 진행 중입니다. 월말 값은 확정 전 현재 기준 값입니다.':
       '정확한 월초·월말 순자산을 확인해야 변동액이 계산됩니다.');
     renderFlows(d);
-    fields.forEach(([k,id])=>$(id).value=fieldValue(d?.[k]));
+    fields.forEach(([k,id])=>$(id).value=fieldValue(d?.automatic?.legacy_manual_values && Object.prototype.hasOwnProperty.call(d.automatic.legacy_manual_values,k)?d.automatic.legacy_manual_values[k]:d?.[k]));
     const openEditable=!!d&&d.status!=='closed'&&(!hasNumber(d.opening?.net_assets_krw)||d.opening?.source==='manual');
     const closeEditable=!!d&&d.status!=='closed'&&state.month<today().slice(0,7)&&(!hasNumber(d.closing?.net_assets_krw)||d.closing?.source==='manual');
     $('wealthManualFields').hidden=!(state.canEdit&&(openEditable||closeEditable));
