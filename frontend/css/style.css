@@ -917,3 +917,17 @@ td .symbol-sub {
   .auth-choice-buttons .oauth-button { min-height:48px; }
   .auth-card .form-field input { font-size:16px; }
 }
+
+/* Home-screen app installation (PWA), kept separate from sign-in controls. */
+.pwa-install-button { color: #c4b5fd; border-color: #7661a8; display:inline-flex; align-items:center; justify-content:center; gap:7px; white-space: nowrap; min-height:44px; }
+.pwa-install-button[hidden], .pwa-install-help[hidden] { display:none !important; }
+.pwa-install-button:hover:not(:disabled), .pwa-install-button:focus-visible { background:#302646; color:#f1e9ff; }
+.pwa-install-button:focus-visible, .pwa-install-close:focus-visible { outline:2px solid #b7a2fc; outline-offset:2px; }
+.pwa-install-button:disabled { opacity:.6; cursor:wait; }
+.pwa-login-install { display:flex; justify-content:center; margin-top:12px; }
+.pwa-login-install:has(> [hidden]) { display:none; }
+.pwa-login-install .pwa-install-button { width:100%; }
+.pwa-install-help { margin:8px 0 16px; padding:14px 16px; border:1px solid #7661a8; background:var(--panel); border-radius:10px; color:var(--text); max-width:100%; overflow-wrap:anywhere; }
+.pwa-install-help h2 { font-size:15px; font-weight:700; margin:0 0 8px; }
+.pwa-install-help p { font-size:13px; line-height:1.6; margin:0 0 12px; color:var(--text-dim); }
+.pwa-install-close { min-height:40px; }
