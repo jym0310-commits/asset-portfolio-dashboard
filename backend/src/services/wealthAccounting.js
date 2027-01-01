@@ -1,4 +1,5 @@
 const { db } = require('../db');
+const Loan=require('./loanSchedule');
 const { getCachedUsdKrwRate, getLastUpdatedAt } = require('./exchangeRateService');
 
 // A historical KST month boundary is not the same as the server's UTC day.
@@ -73,28 +74,36 @@ function valueDebt(body,now=Date.now()) {
     balance_krw:krw(body.balance_krw,{label:'남은 부채'}),
     monthly_payment_krw:krw(body.monthly_payment_krw,{nullable:true,label:'월 상환액'}),
     already_in_assets:body.already_in_assets,
+    ...Loan.normalizeTerms(body,body.as_of,krw),
+    terms_supplied:['annual_rate_percent','maturity_date','repayment_method'].some(k=>own(body,k)),
   };
 }
 function debtAsOf(owner,asOf) {
   const rows=db.prepare(
-    'SELECT l.id,l.name,l.kind,o.id AS observation_id,o.as_of,o.principal_krw,o.balance_krw,o.monthly_payment_krw,o.already_in_assets,o.created_at AS recorded_at '+
+    'SELECT l.id,l.name,l.kind,o.id AS observation_id,o.as_of,o.principal_krw,o.balance_krw,o.monthly_payment_krw,o.already_in_assets,o.created_at AS recorded_at,t.annual_rate_percent,t.maturity_date,t.repayment_method,t.actual_principal_krw,t.actual_interest_krw '+
     'FROM liabilities l LEFT JOIN liability_observations o ON o.id=('+
     'SELECT z.id FROM liability_observations z WHERE z.liability_id=l.id AND z.as_of<=? ORDER BY z.as_of DESC,z.id DESC LIMIT 1) '+
-    'WHERE l.user_id=? ORDER BY l.id DESC'
+    'LEFT JOIN liability_loan_terms t ON t.observation_id=o.id WHERE l.user_id=? ORDER BY l.id DESC'
   ).all(asOf,owner);
-  const items=rows.map(r=>({...r,already_in_assets:r.observation_id===null?null:Boolean(r.already_in_assets)}));
+  const items=rows.map(r=>Loan.describe({...r,already_in_assets:r.observation_id===null?null:Boolean(r.already_in_assets)}));
   const known=items.filter(r=>r.observation_id!==null);
   const missing=items.length-known.length;
   const total=safeSum(known.map(r=>r.balance_krw));
   const excluded=safeSum(known.filter(r=>r.already_in_assets).map(r=>r.balance_krw));
   const monthlyKnown=safeSum(known.filter(r=>r.monthly_payment_krw!==null).map(r=>r.monthly_payment_krw));
   const missingPayments=missing+known.filter(r=>r.monthly_payment_krw===null).length;
+  const effectiveKnown=known.filter(r=>r.effective_monthly_payment_krw!==null);
+  const nextPaymentTotal=safeSum(effectiveKnown.map(r=>r.effective_monthly_payment_krw));
   return {
     as_of:asOf,items,registered_liability_count:items.length,liabilities_self_reported:true,liability_total_krw:missing?null:total,
     liability_known_total_krw:total,liability_excluded_krw:missing?null:excluded,
     deducted_liabilities_krw:missing?null:total-excluded,
     monthly_payment_krw:missingPayments?null:monthlyKnown,
     monthly_payment_known_krw:monthlyKnown,missing_liability_count:missing,
+    effective_monthly_payment_krw:items.length===effectiveKnown.length?nextPaymentTotal:null,
+    effective_monthly_payment_known_krw:nextPaymentTotal,
+    estimated_payment_count:items.filter(r=>r.payment_source==='estimated').length,
+    missing_effective_payment_count:items.length-effectiveKnown.length,
     missing_monthly_payment_count:missingPayments,
   };
 }
@@ -106,15 +115,21 @@ function recordDebt(owner,actor,value,id=null) {
     const result=db.prepare("UPDATE liabilities SET name=?,kind=?,updated_at=datetime('now') WHERE id=? AND user_id=?").run(value.name,value.kind,id,owner);
     if(!result.changes)throw issue('DEBT_NOT_FOUND','해당 부채를 찾을 수 없습니다.',404);
   }
+  if(!value.terms_supplied){
+    const prior=db.prepare('SELECT t.annual_rate_percent,t.maturity_date,t.repayment_method FROM liability_observations o LEFT JOIN liability_loan_terms t ON t.observation_id=o.id WHERE o.liability_id=? AND o.as_of<=? ORDER BY o.as_of DESC,o.id DESC LIMIT 1').get(id,value.as_of);
+    if(prior)Object.assign(value,prior);
+  }
   const observationId=db.prepare('INSERT INTO liability_observations(liability_id,as_of,principal_krw,balance_krw,monthly_payment_krw,already_in_assets,recorded_by) VALUES(?,?,?,?,?,?,?)')
     .run(id,value.as_of,value.principal_krw,value.balance_krw,value.monthly_payment_krw,value.already_in_assets?1:0,actor).lastInsertRowid;
-  return {id,observation_id:observationId,...value};
+  db.prepare('INSERT INTO liability_loan_terms(observation_id,annual_rate_percent,maturity_date,repayment_method,actual_principal_krw,actual_interest_krw) VALUES(?,?,?,?,?,?)').run(observationId,value.annual_rate_percent,value.maturity_date,value.repayment_method,value.actual_principal_krw,value.actual_interest_krw);
+  const {terms_supplied,...stored}=value;
+  return Loan.describe({id,observation_id:observationId,...stored});
 }
 function debtHistory(owner,id) {
   const debt=db.prepare('SELECT id,name,kind FROM liabilities WHERE id=? AND user_id=?').get(id,owner);
   if(!debt)throw issue('DEBT_NOT_FOUND','해당 부채를 찾을 수 없습니다.',404);
-  const items=db.prepare('SELECT id AS observation_id,as_of,principal_krw,balance_krw,monthly_payment_krw,already_in_assets,created_at AS recorded_at FROM liability_observations WHERE liability_id=? ORDER BY as_of DESC,id DESC').all(id);
-  return {...debt,items:items.map(r=>({...r,already_in_assets:Boolean(r.already_in_assets)}))};
+  const items=db.prepare('SELECT o.id AS observation_id,o.as_of,o.principal_krw,o.balance_krw,o.monthly_payment_krw,o.already_in_assets,o.created_at AS recorded_at,t.annual_rate_percent,t.maturity_date,t.repayment_method,t.actual_principal_krw,t.actual_interest_krw FROM liability_observations o LEFT JOIN liability_loan_terms t ON t.observation_id=o.id WHERE o.liability_id=? ORDER BY o.as_of DESC,o.id DESC').all(id);
+  return {...debt,items:items.map(r=>Loan.describe({...r,already_in_assets:Boolean(r.already_in_assets)}))};
 }
 
 // Integrate the quote quality module when present. Standalone branch remains testable
