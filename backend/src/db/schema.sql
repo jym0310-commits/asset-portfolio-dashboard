@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
+  auth_kind TEXT NOT NULL DEFAULT 'email', -- email or social
   display_name TEXT,
   terms_agreed_at TEXT,             -- 필수 약관(이용약관/개인정보 수집이용) 동의 시각
   reset_token_hash TEXT,            -- 비밀번호 재설정 토큰의 해시값 (원문은 저장 안 함)
