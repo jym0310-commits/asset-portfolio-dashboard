@@ -131,6 +131,7 @@ router.put('/:id', (req, res) => {
         'UPDATE transactions SET quantity=?,price=?,trade_date=?,fx_rate=? WHERE id=? AND user_id=?'
       ).run(t.quantity, t.price, t.trade_date, rate, old.id, req.ownerId);
       if (context) recalcHolding(old.holding_id, req.ownerId, context);
+      snapshotNetWorth(req.ownerId);
     })();
     return res.json({ updated: true });
   } catch (err) {
@@ -147,6 +148,7 @@ router.delete('/:id', (req, res) => {
       const context = old.holding_id ? beforeLedger(old.holding_id, req.ownerId) : null;
       db.prepare('DELETE FROM transactions WHERE id=? AND user_id=?').run(old.id, req.ownerId);
       if (context) recalcHolding(old.holding_id, req.ownerId, context);
+      snapshotNetWorth(req.ownerId);
     })();
     return res.json({ deleted: true });
   } catch (err) {
