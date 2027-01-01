@@ -1,4 +1,4 @@
-const CACHE_NAME = 'portfolionote-v4';
+const CACHE_NAME = 'portfolionote-v5';
 const STATIC_ASSETS = [
   '/index.html',
   '/login.html',
