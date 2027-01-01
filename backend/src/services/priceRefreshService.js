@@ -1,4 +1,5 @@
 const { db } = require('../db');
+const {capture: captureValuationDetail}=require('./automaticAccounting');
 const { kstDay }=require('./cashMovement');
 const { getDomesticPrice, getOverseasPrice } = require('./kisApi');
 const { getTickerQuotes } = require('./upbitApi');
@@ -53,6 +54,7 @@ async function refreshAllPrices(ownerId = null) {
 // 특정 사용자(userId)의 오늘 날짜 자산 총액 스냅샷을 저장합니다.
 // (이미 있으면 덮어씁니다 - 하루에 여러 번 실행돼도 안전)
 function snapshotNetWorth(userId) {
+  captureValuationDetail(userId);
   const currencies=[]; for(const table of ['cash_accounts','real_estates','insurances','holdings']) currencies.push(...db.prepare('SELECT DISTINCT currency FROM '+table+' WHERE user_id=?').all(userId).map(r=>String(r.currency).trim().toUpperCase()));
   if(currencies.some(c=>!['KRW','USD'].includes(c)) || (currencies.includes('USD')&&getFxStatus().status!=='recent')) return; // avoid recording an unverified snapshot
   const today = kstDay();

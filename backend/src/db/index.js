@@ -73,6 +73,7 @@ function initSchema() {
   const schema = fs.readFileSync(SCHEMA_PATH, 'utf-8');
   db.exec(schema);
   runMigrations();
+  db.exec("CREATE TRIGGER IF NOT EXISTS attribution_trade_insert AFTER INSERT ON transactions BEGIN\n INSERT INTO portfolio_attribution_events(user_id,kind,transaction_id,new_date) VALUES(NEW.user_id,'trade_insert',NEW.id,NEW.trade_date);\nEND;\nCREATE TRIGGER IF NOT EXISTS attribution_trade_update AFTER UPDATE ON transactions\n WHEN NEW.trade_date IS NOT OLD.trade_date OR NEW.quantity IS NOT OLD.quantity OR NEW.price IS NOT OLD.price\n  OR NEW.fx_rate IS NOT OLD.fx_rate OR NEW.holding_id IS NOT OLD.holding_id OR NEW.symbol IS NOT OLD.symbol\n  OR NEW.asset_type IS NOT OLD.asset_type OR NEW.trade_type IS NOT OLD.trade_type BEGIN\n INSERT INTO portfolio_attribution_events(user_id,kind,transaction_id,old_date,new_date) VALUES(NEW.user_id,'trade_update',NEW.id,OLD.trade_date,NEW.trade_date);\nEND;\nCREATE TRIGGER IF NOT EXISTS attribution_trade_delete AFTER DELETE ON transactions BEGIN\n INSERT INTO portfolio_attribution_events(user_id,kind,transaction_id,old_date) VALUES(OLD.user_id,'trade_delete',OLD.id,OLD.trade_date);\nEND;\n");
   console.log('DB 스키마 초기화 완료:', DB_PATH);
 }
 

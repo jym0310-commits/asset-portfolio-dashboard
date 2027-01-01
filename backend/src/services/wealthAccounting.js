@@ -1,4 +1,5 @@
 const { db } = require('../db');
+const Auto=require('./automaticAccounting');
 const { summarizeCashMovements }=require('./cashMovement');
 const { getCachedUsdKrwRate, getLastUpdatedAt } = require('./exchangeRateService');
 
@@ -210,6 +211,15 @@ function classify(opening,closing,input) {
 }
 function endpoint(owner,date,now) {
   const current=wealth(owner,date,now);
+  const detail=date===kstDate(now)?Auto.valuation(owner,now):Auto.detail(owner,date);
+  if(detail){
+    const debt=current.deducted_liabilities_krw;
+    const net=detail.complete&&debt!==null?safeSum([detail.total_krw,-debt]):null;
+    const warnings=current.warnings.filter(w=>!w.startsWith('기존 총자산 스냅샷')&&!w.startsWith('해당 기준일의 정확한 기존 자산 기록'));
+    if(detail.complete)warnings.push('상세 자산 평가 시각: '+detail.captured_at+' (기록 시점 평가이며 장 마감 시각과 다를 수 있습니다).');
+    else warnings.push('해당일 상세 평가가 불완전합니다. 이전/추정 금액으로 기초·기말 순자산을 확정하지 않습니다.',...detail.reasons);
+    return {as_of:date,asset_as_of:date,asset_total_krw:detail.complete?detail.total_krw:null,net_assets_krw:net,source:net===null?'missing':'verified_detail',warnings:[...new Set(warnings)]};
+  }
   return {
     as_of:date,asset_as_of:current.asset_as_of,asset_total_krw:current.asset_total_krw,
     net_assets_krw:current.net_assets_krw,
@@ -231,8 +241,11 @@ function reconciliation(owner,month,now=Date.now()){
   if(row.status==='closed'){
     const opening={as_of:row.opening_as_of,net_assets_krw:row.opening_net_assets_krw,source:row.opening_source};
     const closing={as_of:row.closing_as_of,net_assets_krw:row.closing_net_assets_krw,source:row.closing_source};
+    const frozen=db.prepare('SELECT payload_json FROM monthly_automatic_closures WHERE user_id=? AND month=?').get(owner,month);
+    const saved=frozen?JSON.parse(frozen.payload_json):null;
+    const automatic=saved?.automatic??Auto.legacyClosed(row);
     return {
-      month,status:'closed',opening,closing,cash_movement,...classify(opening.net_assets_krw,closing.net_assets_krw,row),
+      month,status:'closed',opening,closing,cash_movement:saved?.cash_movement??cash_movement,automatic,...classify(opening.net_assets_krw,closing.net_assets_krw,row),
       can_close:false,requires_confirmation:false,warnings:JSON.parse(row.close_warnings_json||'[]'),
       manual_opening_net_assets_krw:row.manual_opening_net_assets_krw,manual_closing_net_assets_krw:row.manual_closing_net_assets_krw,
       closed_at:row.closed_at,completed_month:true,
@@ -245,7 +258,8 @@ function reconciliation(owner,month,now=Date.now()){
       endpoint(owner,range.opening_date,now);
   const closing=range.completed&&row.manual_closing_net_assets_krw!=null?
     manualEndpoint(range.closing_date,row.manual_closing_net_assets_krw):endpoint(owner,range.closing_date,now);
-  const accounting=classify(opening.net_assets_krw,closing.net_assets_krw,row);
+  const automatic=Auto.automatic(owner,range,row,now);
+  const accounting=classify(opening.net_assets_krw,closing.net_assets_krw,automatic);
   const warnings=[...(opening.warnings||[]),...(closing.warnings||[])];
   if(accounting.unknown_fields.length)warnings.push('미입력 분류 금액은 확인되지 않은 값입니다. 0원으로 확정하지 않습니다.');
   if(accounting.unclassified_krw!==null&&accounting.unclassified_krw!==0)warnings.push('총변동과 확인된 분류 금액의 차이는 미분류로 남겨두었습니다.');
@@ -254,7 +268,7 @@ function reconciliation(owner,month,now=Date.now()){
   const confirm=accounting.unknown_fields.length>0||accounting.unclassified_krw!==0||
     opening.source==='legacy_snapshot'||closing.source==='legacy_snapshot';
   return {
-    month,status:'draft',opening,closing,cash_movement,...accounting,can_close:canClose,
+    month,status:'draft',opening,closing,cash_movement,automatic,...accounting,can_close:canClose,
     requires_confirmation:canClose&&confirm,warnings:[...new Set(warnings)],closed_at:null,
     completed_month:range.completed,manual_opening_net_assets_krw:row.manual_opening_net_assets_krw??null,
     manual_closing_net_assets_krw:row.manual_closing_net_assets_krw??null,
@@ -291,8 +305,9 @@ function closeMonth(owner,actor,month,body,now=Date.now()) {
     if(initial.requires_confirmation&&body?.confirm_unknown!==true)
       throw issue('RECONCILIATION_CONFIRM_REQUIRED','기존 기록과 미확인·미분류 금액을 확인한 후 마감해주세요.',409);
     ensureDraft(owner,month);
-    db.prepare("UPDATE monthly_reconciliations SET status='closed',opening_as_of=?,opening_net_assets_krw=?,opening_source=?,closing_as_of=?,closing_net_assets_krw=?,closing_source=?,change_krw=?,unclassified_krw=?,close_warnings_json=?,closed_at=?,closed_by=?,updated_at=datetime('now') WHERE user_id=? AND month=? AND status='draft'")
-      .run(initial.opening.as_of,initial.opening.net_assets_krw,initial.opening.source,initial.closing.as_of,
+    db.prepare('INSERT INTO monthly_automatic_closures(user_id,month,payload_json) VALUES(?,?,?)').run(owner,month,JSON.stringify({automatic:initial.automatic,cash_movement:initial.cash_movement}));
+    db.prepare("UPDATE monthly_reconciliations SET contribution_krw=?,investment_return_krw=?,fx_krw=?,adjustment_krw=?,status='closed',opening_as_of=?,opening_net_assets_krw=?,opening_source=?,closing_as_of=?,closing_net_assets_krw=?,closing_source=?,change_krw=?,unclassified_krw=?,close_warnings_json=?,closed_at=?,closed_by=?,updated_at=datetime('now') WHERE user_id=? AND month=? AND status='draft'")
+      .run(initial.contribution_krw,initial.investment_return_krw,initial.fx_krw,initial.adjustment_krw,initial.opening.as_of,initial.opening.net_assets_krw,initial.opening.source,initial.closing.as_of,
         initial.closing.net_assets_krw,initial.closing.source,initial.change_krw,initial.unclassified_krw,
         JSON.stringify(initial.warnings),new Date(now).toISOString(),actor,owner,month);
     return reconciliation(owner,month,now);
