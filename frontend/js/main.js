@@ -1257,8 +1257,8 @@ function switchPortfolio(value){if(!/^[1-9]\d*$/.test(value))return;const url=ne
 function openShareModal() {
   const fieldsHtml = `
     <div class="form-field">
-      <label>공유할 사람 이메일</label>
-      <input name="email" type="email" required placeholder="example@email.com">
+      <label>공유할 사람 이메일 또는 공유용 주소</label>
+      <input name="email" type="email" required placeholder="example@email.com 또는 공유용 주소">
     </div>
 <div class="form-field"><label>공유 권한</label><select name="permission"><option value="view">읽기 전용</option><option value="edit">수정 가능</option></select></div>
     <div id="shareListContainer" class="share-list"></div>
