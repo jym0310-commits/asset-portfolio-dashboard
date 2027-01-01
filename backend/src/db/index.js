@@ -54,6 +54,7 @@ function runMigrations() {
     .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name='users'`)
     .get();
   if (usersExists) {
+    ensureColumn('users', 'auth_kind', "TEXT NOT NULL DEFAULT 'email'");
     ensureColumn('users', 'terms_agreed_at', 'TEXT');
     ensureColumn('users', 'reset_token_hash', 'TEXT');
     ensureColumn('users', 'reset_token_expires', 'TEXT');
