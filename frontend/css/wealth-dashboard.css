@@ -117,3 +117,46 @@
 .wn-cash-movement-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14px;font-weight:650}
 .wn-cash-movement-head small{color:var(--wn-violet);font-size:11px;border-radius:6px;background:#29243d;padding:3px 6px;margin-left:5px;white-space:nowrap}
 .wn-cash-movement-head strong{font-size:19px;overflow-wrap:anywhere}
+
+/* Monthly summary and signed, source-backed allocation. */
+.wn-month-overview{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:stretch}
+.wn-month-overview .wn-reconciliation{display:block}
+.wn-month-overview .wn-recon-overview{min-width:0}
+.wn-composition-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px;font-weight:650;margin:18px 0 8px;flex-wrap:wrap}
+.wn-composition-heading small{font-size:11px;color:#aaaabd;font-weight:400}
+.wn-composition{display:flex;overflow:hidden;border-radius:6px;background:#303044;height:12px;gap:2px}
+.wn-composition span{display:block;min-width:0;flex-basis:0;flex-shrink:1}
+.wn-flow-list{gap:0;margin:10px 0 4px}
+.wn-flow-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:8px;padding:11px 0;border-bottom:1px solid #2c2d40}
+.wn-flow-row:last-child{border-bottom:0}
+.wn-flow-label{display:flex;gap:10px;align-items:flex-start;min-width:0}
+.wn-flow-label .wn-swatch{margin-top:6px;width:10px;height:10px;border-radius:3px}
+.wn-flow-description{display:grid;gap:4px;min-width:0}
+.wn-flow-description strong{text-align:left;font-size:14px}
+.wn-flow-description small{font-size:12px;color:#a5a6b8;line-height:1.5;overflow-wrap:anywhere}
+.wn-flow-value{font-variant-numeric:tabular-nums;max-width:100%}
+#wealthAutomaticCoverage{white-space:pre-line}
+.wn-allocation-card{display:flex;flex-direction:column;min-width:0}
+.wn-allocation-chart{position:relative;isolation:isolate;display:grid;place-items:center;align-self:center;width:min(90%,230px);aspect-ratio:1;margin:18px auto 12px}
+.wn-allocation-donut{position:absolute;inset:0;border-radius:50%;background:#303147}
+.wn-allocation-donut::after{content:"";position:absolute;inset:17%;background:#171825;border-radius:50%;box-shadow:0 0 12px #08091024}
+.wn-allocation-center{position:relative;z-index:1;max-width:65%;text-align:center;display:grid;gap:7px}
+.wn-allocation-center span{color:#a5a6b8;font-size:11px;font-weight:600}
+.wn-allocation-center strong{font-size:clamp(14px,2vw,19px);letter-spacing:-.035em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.wn-allocation-list{display:grid;gap:0;margin:6px 0 10px}
+.wn-allocation-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) minmax(42px,auto);gap:10px;align-items:center;border-bottom:1px solid #2d2e41;padding:11px 0;font-size:13px}
+.wn-allocation-row>span:first-child{display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}
+.wn-allocation-row strong{text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.wn-allocation-dot{width:10px;height:10px;flex-shrink:0;border-radius:3px;display:inline-block}
+.wn-allocation-percent{text-align:right;color:#a5a6b8;font-size:12px}
+.wn-allocation-card>p:last-child{margin-top:auto!important;padding-top:9px;line-height:1.5}
+.wn-advanced{margin-top:12px;padding:11px 18px}
+.wn-advanced summary{cursor:pointer;display:flex;align-items:center;justify-content:space-between;min-height:38px;font-size:13px;color:#bfc0d4;font-weight:600;list-style:none}
+.wn-advanced summary::-webkit-details-marker{display:none}
+.wn-advanced summary::after{content:"+";font-size:18px;color:#c2adff}
+.wn-advanced[open] summary::after{content:"−"}
+.wn-advanced summary:focus-visible{outline:2px solid #c4afff;outline-offset:3px}
+.wn-advanced .wn-recon-form{border-left:0;border-top:1px solid #323247;padding:15px 0 0;margin-top:12px}
+@media(max-width:890px){.wn-month-overview{gap:12px}}
+@media(max-width:760px){.wn-month-overview{grid-template-columns:1fr}.wn-allocation-chart{width:min(70%,210px)}.wn-advanced{padding:8px 16px}}
+@media(max-width:360px){.wn-allocation-row{gap:7px}.wn-allocation-row strong{font-size:12px}.wn-flow-row{font-size:13px}}
