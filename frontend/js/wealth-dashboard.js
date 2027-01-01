@@ -80,7 +80,7 @@
       : '확인된 자산 및 부채 기준일 정보가 부족합니다.');
     const registered=hasNumber(w?.registered_liability_count)?w.registered_liability_count:l?.items?.length;
     text('wealthDebt',registered===0?'등록 없음':won(w?.liability_total_krw));
-    text('wealthPayment',registered===0?'등록 없음':won(w?.monthly_payment_krw));
+    text('wealthPayment',registered===0?'등록 없음':won(w?.effective_monthly_payment_krw)+(w?.estimated_payment_count>0?' · 추정 포함':''));
     const r=hasNumber(w?.asset_total_krw)&&w.asset_total_krw>0&&hasNumber(w?.liability_total_krw)
       ? w.liability_total_krw/w.asset_total_krw*100:null;
     text('wealthDebtRatio',hasNumber(r)?r.toFixed(1)+'%':'미확인');
@@ -98,6 +98,33 @@
     notice('wealthCoverage',warnings.join('\n'));
     renderDebts(Array.isArray(l?.items)?l.items:[]);
   }
+  const loanNames={equal_payment:'원리금 균등',equal_principal:'원금 균등',interest_only:'만기 일시상환'};
+  function loanInfo(item){
+    const parts=[];
+    if(hasNumber(item.annual_rate_percent))parts.push('연 '+item.annual_rate_percent+'%');
+    if(item.maturity_date)parts.push('만기 '+item.maturity_date);
+    if(loanNames[item.repayment_method])parts.push(loanNames[item.repayment_method]);
+    return parts.join(' · ');
+  }
+  function paymentInfo(item){
+    if(item.balance_krw===0)return '상환 완료';
+    if(item.payment_source==='recorded')return '직접 기록 '+won(item.monthly_payment_krw);
+    if(item.payment_source==='estimated')return '예상 다음 회차 '+won(item.effective_monthly_payment_krw);
+    return '상환액 미확인';
+  }
+  function scheduleDetails(item){
+    const d=el('details','wn-history'),summary=el('summary','','상환 조건 및 예상 일정'),list=el('ul','wn-history-list');
+    const s=item.loan_schedule||{};
+    list.append(el('li','',loanInfo(item)||'대출 조건 미확인'));
+    if(hasNumber(item.actual_principal_krw)&&hasNumber(item.actual_interest_krw))
+      list.append(el('li','','직접 확인한 원금 '+won(item.actual_principal_krw)+' · 이자 '+won(item.actual_interest_krw)));
+    else if(item.payment_source==='recorded')list.append(el('li','','직접 기록한 상환액의 원금·이자 구분은 미확인입니다.'));
+    if(s.status==='estimated'){
+      list.append(el('li','','잔액 기준일 '+item.as_of+' 이후 예상 '+s.remaining_periods+'회 중 최대 12회. '+s.assumption));
+      (s.rows||[]).forEach(r=>list.append(el('li','','예상 '+r.due_date+' · 합계 '+won(r.payment_krw)+' · 원금 '+won(r.principal_krw)+' · 이자 '+won(r.interest_krw)+' · 예상 잔액 '+won(r.estimated_remaining_krw))));
+    }else list.append(el('li','',s.reason||'예상 일정 미확인'));
+    d.append(summary,list);return d;
+  }
   function renderDebts(items){
     text('wealthDebtCount',items.length+'건');
     const list=$('wealthDebtList');list.replaceChildren();
@@ -107,7 +134,7 @@
       desc.append(el('strong','wn-debt-item-name',item.name||'부채'),el('span','wn-debt-item-sub',
         (item.kind||'부채')+' · '+(item.as_of||'잔액 기준일 미확인')+(item.already_in_assets?' · 기존 자산에 반영':' · 별도 차감')));
       money.append(el('strong','',won(item.balance_krw)),el('span','wn-debt-item-sub',
-        item.balance_krw===0?'상환 완료':hasNumber(item.monthly_payment_krw)?'월 약정 '+won(item.monthly_payment_krw):'월 약정액 미확인'));
+        paymentInfo(item)));
       content.append(desc,money);
       if(state.canEdit){const edit=el('button','wn-button wn-secondary','잔액 기록');edit.type='button';edit.addEventListener('click',()=>openDebt(item));content.append(edit);}
       const history=el('details','wn-history'), summary=el('summary','','잔액 이력'), historyList=el('ul','wn-history-list');
@@ -118,11 +145,11 @@
         try{const body=await api('/api/liabilities/'+encodeURIComponent(String(item.id))+'/history');
           if(!history.isConnected)return;
           const records=Array.isArray(body.items)?body.items:[];
-          historyList.replaceChildren(...records.map(r=>el('li','','기준 '+(r.as_of||'미확인')+' · 잔액 '+won(r.balance_krw)+(hasNumber(r.monthly_payment_krw)?' · 월 '+won(r.monthly_payment_krw):'')+' · '+(r.already_in_assets?'기존 차감':'별도 차감')+(r.recorded_at?' · 기록 '+r.recorded_at:''))));
+          historyList.replaceChildren(...records.map(r=>el('li','','기준 '+(r.as_of||'미확인')+' · 잔액 '+won(r.balance_krw)+(hasNumber(r.monthly_payment_krw)?' · 월 '+won(r.monthly_payment_krw):'')+' · '+(r.already_in_assets?'기존 차감':'별도 차감')+(r.recorded_at?' · 기록 '+r.recorded_at:'')+(loanInfo(r)?' · '+loanInfo(r):'')+(hasNumber(r.actual_principal_krw)?' · 확인 원금 '+won(r.actual_principal_krw)+' · 확인 이자 '+won(r.actual_interest_krw):''))));
           if(!records.length)historyList.append(el('li','','저장된 잔액 이력이 없습니다.'));loaded=true;
         }catch(err){historyList.replaceChildren(el('li','',fetchError(err)+' · 접었다가 다시 열어주세요.'));}finally{loading=false;}
       });
-      row.append(content,history);list.append(row);
+      row.append(content,scheduleDetails(item),history);list.append(row);
     });
   }
   async function loadWealth(){
@@ -269,6 +296,9 @@
     $('wealthDebtForm').reset();$('wealthDebtName').value=item?.name||'';$('wealthDebtKind').value=item?.kind||'';
     $('wealthDebtDate').value=today();$('wealthDebtDate').max=today();
     $('wealthDebtPrincipal').value=fieldValue(item?.principal_krw);$('wealthDebtBalance').value=fieldValue(item?.balance_krw);$('wealthDebtPayment').value=fieldValue(item?.monthly_payment_krw);
+    $('wealthDebtRate').value=fieldValue(item?.annual_rate_percent);$('wealthDebtMaturity').value=item?.maturity_date||'';$('wealthDebtMethod').value=item?.repayment_method||'';
+    // Previous actual split is historical; do not prefill it into a new balance observation.
+    $('wealthDebtActualPrincipal').value='';$('wealthDebtActualInterest').value='';
     document.querySelectorAll('[name="wealthDebtIncluded"]').forEach(r=>r.checked=!!item&&typeof item.already_in_assets==='boolean'&&r.value===String(item.already_in_assets));
     text('wealthDebtFormMessage','');$('wealthDebtSave').disabled=false;
     const dialog=$('wealthDebtDialog');
@@ -290,7 +320,13 @@
       if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>today()||!$('wealthDebtDate').checkValidity())throw Error('올바른 잔액 기준일을 입력해주세요.');
       if(!included)throw Error('기존 자산에 이미 반영된 부채인지 선택해주세요.');
       const payload={name,kind,as_of:date,balance_krw:parseMoney('wealthDebtBalance','대출 잔액',{required:true,nonnegative:true}),
-        principal_krw:parseMoney('wealthDebtPrincipal','최초 대출 원금',{nonnegative:true}),monthly_payment_krw:parseMoney('wealthDebtPayment','월 약정 상환액',{nonnegative:true}),already_in_assets:included.value==='true'};
+        principal_krw:parseMoney('wealthDebtPrincipal','최초 대출 원금',{nonnegative:true}),monthly_payment_krw:parseMoney('wealthDebtPayment','월 약정 상환액',{nonnegative:true}),already_in_assets:included.value==='true',
+        annual_rate_percent:$('wealthDebtRate').value===''?null:Number($('wealthDebtRate').value),maturity_date:$('wealthDebtMaturity').value||null,repayment_method:$('wealthDebtMethod').value||null,
+        actual_principal_krw:parseMoney('wealthDebtActualPrincipal','확인한 원금',{nonnegative:true}),actual_interest_krw:parseMoney('wealthDebtActualInterest','확인한 이자',{nonnegative:true})};
+      if(!$('wealthDebtRate').checkValidity()||!$('wealthDebtMaturity').checkValidity())throw Error('이자율 또는 만기일을 확인해주세요.');
+      if(payload.actual_principal_krw!==null||payload.actual_interest_krw!==null){
+        if(payload.actual_principal_krw===null||payload.actual_interest_krw===null||payload.monthly_payment_krw!==payload.actual_principal_krw+payload.actual_interest_krw)throw Error('실제 월 상환액과 원금·이자를 모두 입력하고 합계를 일치시켜주세요.');
+      }
       state.debtBusy=true;$('wealthDebtSave').disabled=true;$('wealthDebtCancel').disabled=true;text('wealthDebtFormMessage','저장 중…');
       const method=state.debtId===null?'POST':'PUT',url='/api/liabilities'+(state.debtId===null?'':'/'+encodeURIComponent(String(state.debtId)));
       await api(url,jsonOptions(method,payload,state.debtKey));
