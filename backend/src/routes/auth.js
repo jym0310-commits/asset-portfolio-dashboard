@@ -4,6 +4,7 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { db } = require('../db');
 const { sendPasswordResetEmail } = require('../services/emailService');
+const reservedSocialAddress = (email) => typeof email === 'string' && /@accounts\.portfolionote\.invalid$/i.test(email.trim());
 
 function establishSession(req,res,user,status=200){req.session.regenerate(err=>{if(err)return res.status(500).json({error:'로그인 세션 생성 실패'});req.session.userId=user.id;req.session.save(err2=>{if(err2)return res.status(500).json({error:'로그인 세션 저장 실패'});res.status(status).json(user);});});}
 
@@ -11,7 +12,7 @@ function establishSession(req,res,user,status=200){req.session.regenerate(err=>{
 router.post('/signup', (req, res) => {
   const { email, password, display_name, terms_agreed } = req.body;
 
-  if (!email || !password) {
+  if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password || reservedSocialAddress(email)) {
     return res.status(400).json({ error: '이메일과 비밀번호는 필수입니다.' });
   }
   if (password.length < 8) {
@@ -40,12 +41,12 @@ router.post('/signup', (req, res) => {
 router.post('/login', (req, res) => {
   const { email, password } = req.body;
 
-  if (!email || !password) {
+  if (typeof email !== 'string' || !email || typeof password !== 'string' || !password || reservedSocialAddress(email)) {
     return res.status(400).json({ error: '이메일과 비밀번호는 필수입니다.' });
   }
 
   const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-  if (!user) {
+  if (!user || user.auth_kind === 'social') {
     return res.status(401).json({ error: '이메일 또는 비밀번호가 올바르지 않습니다.' });
   }
 
@@ -75,14 +76,15 @@ router.get('/me', (req, res) => {
   }
 
   const user = db
-    .prepare('SELECT id, email, display_name FROM users WHERE id = ?')
+    .prepare('SELECT id, email, display_name, auth_kind FROM users WHERE id = ?')
     .get(req.session.userId);
 
   if (!user) {
     return res.status(401).json({ error: '로그인이 필요합니다.' });
   }
 
-  res.json(user);
+  const social = user.auth_kind === 'social';
+  res.json({...user, email: social ? null : user.email, share_address: social ? user.email : user.email});
 });
 
 // POST /api/auth/forgot-password - 비밀번호 재설정 링크 요청
@@ -98,7 +100,7 @@ router.post('/forgot-password', async (req, res) => {
 
   const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
   
-  if (user) {
+  if (user && user.auth_kind !== 'social' && !reservedSocialAddress(email)) {
     // 원문 토큰은 이메일로만 보내고, DB에는 해시값만 저장합니다 (비밀번호와 같은 원리).
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
@@ -131,7 +133,7 @@ router.post('/reset-password', (req, res) => {
   }
 
   const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-  if (!user || !user.reset_token_hash || !user.reset_token_expires) {
+  if (!user || user.auth_kind === 'social' || reservedSocialAddress(email) || !user.reset_token_hash || !user.reset_token_expires) {
     return res.status(400).json({ error: '재설정 링크가 유효하지 않아요. 다시 요청해주세요.' });
   }
 
