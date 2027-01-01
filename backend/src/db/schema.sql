@@ -209,3 +209,14 @@ CREATE TABLE IF NOT EXISTS quote_refresh_attempts (
   symbol TEXT NOT NULL, asset_type TEXT NOT NULL, attempted_at TEXT NOT NULL,
   status TEXT NOT NULL CHECK(status IN ('ok','error')), PRIMARY KEY(symbol,asset_type)
 );
+
+-- Optional terms saved per balance observation; never alter legacy balance rows.
+CREATE TABLE IF NOT EXISTS liability_loan_terms (
+ observation_id INTEGER PRIMARY KEY REFERENCES liability_observations(id) ON DELETE CASCADE,
+ annual_rate_percent REAL CHECK(annual_rate_percent IS NULL OR annual_rate_percent BETWEEN 0 AND 100),
+ maturity_date TEXT,
+ repayment_method TEXT CHECK(repayment_method IS NULL OR repayment_method IN ('equal_payment','equal_principal','interest_only')),
+ actual_principal_krw INTEGER CHECK(actual_principal_krw IS NULL OR (typeof(actual_principal_krw)='integer' AND actual_principal_krw>=0)),
+ actual_interest_krw INTEGER CHECK(actual_interest_krw IS NULL OR (typeof(actual_interest_krw)='integer' AND actual_interest_krw>=0)),
+ CHECK((actual_principal_krw IS NULL AND actual_interest_krw IS NULL) OR (actual_principal_krw IS NOT NULL AND actual_interest_krw IS NOT NULL))
+);
