@@ -209,3 +209,27 @@ CREATE TABLE IF NOT EXISTS quote_refresh_attempts (
   symbol TEXT NOT NULL, asset_type TEXT NOT NULL, attempted_at TEXT NOT NULL,
   status TEXT NOT NULL CHECK(status IN ('ok','error')), PRIMARY KEY(symbol,asset_type)
 );
+
+-- Forward-only detailed daily valuation; never backfill past asset composition.
+CREATE TABLE IF NOT EXISTS portfolio_valuation_details (
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ date TEXT NOT NULL,
+ captured_at TEXT NOT NULL,
+ payload_json TEXT NOT NULL,
+ PRIMARY KEY(user_id,date)
+);
+-- Track ledger changes from this migration onward. Historical edits invalidate attribution.
+CREATE TABLE IF NOT EXISTS portfolio_attribution_events(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ kind TEXT NOT NULL CHECK(kind IN ('trade_insert','trade_update','trade_delete','holding_manual')),
+ transaction_id INTEGER, old_date TEXT, new_date TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_attribution_events_user ON portfolio_attribution_events(user_id,id);
+-- The frozen attribution/allocations of new closed months; old closures remain untouched.
+CREATE TABLE IF NOT EXISTS monthly_automatic_closures (
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ month TEXT NOT NULL,
+ payload_json TEXT NOT NULL,
+ PRIMARY KEY(user_id,month)
+);
