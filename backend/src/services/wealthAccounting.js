@@ -159,7 +159,7 @@ function liveAssets(owner,now=Date.now()) {
       return {current_price:latest&&Number.isFinite(latest.close_price)&&latest.close_price>0?latest.close_price:null,quote_status:latest?'legacy':'missing'};
     })();
     if(quote.current_price===null||!Number.isFinite(quote.current_price)){missingQuotes++;valuationEstimated=true;}
-    else if(quote.quote_status!=='recent'){staleQuotes++;valuationEstimated=true;}
+    else if(quote.quote_status!=='recent'||quote.quote_refresh_status==='error'){staleQuotes++;valuationEstimated=true;}
     const price=quote.current_price===null||!Number.isFinite(quote.current_price)?h.avg_price:quote.current_price;
     add(currencyAmount(price*h.quantity,h.currency));
   }
