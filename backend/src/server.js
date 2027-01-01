@@ -21,6 +21,7 @@ const holdingsRoutes = require('./routes/holdings');
 const transactionsRoutes = require('./routes/transactions');
 const financialGoalsRoutes = require('./routes/financialGoals');
 const exportRoutes = require('./routes/export');
+const {wealthRouter,liabilitiesRouter,reconciliationRouter}=require('./routes/wealth');
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -118,6 +119,9 @@ app.use('/api/holdings', holdingsRoutes);
 app.use('/api/transactions', transactionsRoutes);
 app.use('/api/financial-goals', financialGoalsRoutes);
 app.use('/api/export', exportRoutes);
+app.use('/api/wealth', wealthRouter);
+app.use('/api/liabilities', liabilitiesRouter);
+app.use('/api/reconciliations', reconciliationRouter);
 
 
 // 프론트엔드 정적 파일 서빙 (frontend/ 폴더)
