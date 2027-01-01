@@ -187,17 +187,22 @@ async function verifyIdToken(c, token, nonce) {
     throw Error('claims');
   return body.sub;
 }
-function localPassword(req) {
+function socialProof(req) {
+  const t = req.session.socialAuthAt;
+  return Number.isFinite(t) && t > Date.now() - 5 * 60 * 1000 && t <= Date.now();
+}
+function accountProof(req) {
   if (
     !req.session.userId ||
     req.get('Origin') !== origin ||
     !req.is('application/json') ||
-    typeof req.body?.password !== 'string' ||
-    req.body.password.length > 256
+    !req.body
   )
     return false;
-  const user = db.prepare('SELECT password_hash FROM users WHERE id=?').get(req.session.userId);
-  return !!user && bcrypt.compareSync(req.body.password, user.password_hash);
+  const user = db.prepare('SELECT password_hash, auth_kind FROM users WHERE id=?').get(req.session.userId);
+  if (!user) return false;
+  if (user.auth_kind === 'social') return socialProof(req);
+  return typeof req.body.password === 'string' && req.body.password.length <= 256 && bcrypt.compareSync(req.body.password, user.password_hash);
 }
 router.get('/status', (req, res) => {
   const linked = req.session.userId
@@ -206,7 +211,9 @@ router.get('/status', (req, res) => {
         .all(req.session.userId)
         .map((x) => x.provider)
     : [];
-  res.json({ providers: names.filter(config), linked, signedIn: !!req.session.userId });
+  const user = req.session.userId ? db.prepare('SELECT auth_kind,email FROM users WHERE id=?').get(req.session.userId) : null;
+  const socialOnly = user?.auth_kind === 'social';
+  res.json({ providers: names.filter(config), linked, signedIn: !!user, socialOnly, recentSocialAuth: socialOnly && socialProof(req), shareAddress: socialOnly ? user.email : null, canonicalOrigin: origin });
 });
 router.get('/:provider/start', async (req, res) => {
   if (req.session.userId) return res.redirect('/oauth-settings.html');
@@ -217,14 +224,28 @@ router.get('/:provider/start', async (req, res) => {
     return redirectResult(res, 'login', 'failed');
   }
 });
+// Explicit consent is required for a brand-new social-only account. No email/profile scope.
+router.post('/:provider/signup', reauthLimit, async (req, res) => {
+  const p = req.params.provider;
+  if (!config(p)) return res.status(503).json({ error: '아직 설정되지 않은 로그인 방식입니다.' });
+  if (req.session.userId) return res.sendStatus(409);
+  if (req.get('Origin') !== origin || !req.is('application/json') ||
+      req.body?.terms_agreed !== true || req.body?.privacy_agreed !== true)
+    return res.status(403).json({ error: '필수 약관 및 개인정보 안내에 동의해주세요.' });
+  try {
+    return res.json({ url: await start(req, p, 'signup') });
+  } catch {
+    return res.status(500).json({ error: '가입을 시작하지 못했습니다.' });
+  }
+});
 router.post('/:provider/link', reauthLimit, async (req, res) => {
   const p = req.params.provider;
   if (!config(p)) return res.status(503).json({ error: '아직 설정되지 않은 로그인 방식입니다.' });
   if (!req.session.userId) return res.sendStatus(401);
-  if (req.body?.agree !== true || !localPassword(req))
+  if (req.body?.agree !== true || !accountProof(req))
     return res
       .status(403)
-      .json({ error: '현재 비밀번호와 소셜로그인 개인정보 안내 동의를 확인해주세요.' });
+      .json({ error: '현재 비밀번호 또는 최근 소셜 로그인과 개인정보 안내 동의를 확인해주세요.' });
   try {
     return res.json({ url: await start(req, p, 'link') });
   } catch {
@@ -233,8 +254,13 @@ router.post('/:provider/link', reauthLimit, async (req, res) => {
 });
 router.post('/:provider/unlink', reauthLimit, (req, res) => {
   const p = req.params.provider;
-  if (!names.includes(p) || !req.session.userId || !localPassword(req)) return res.sendStatus(403);
-  db.transaction(() => {
+  if (!names.includes(p) || !req.session.userId || !accountProof(req)) return res.sendStatus(403);
+  const user = db.prepare('SELECT auth_kind FROM users WHERE id=?').get(req.session.userId);
+  const outcome = db.transaction(() => {
+    if (user?.auth_kind === 'social') {
+      const others = db.prepare('SELECT COUNT(*) AS n FROM oauth_identities WHERE user_id=? AND provider<>?').get(req.session.userId, p).n;
+      if (!others) return false;
+    }
     db.prepare('DELETE FROM oauth_attempts WHERE provider=? AND user_id=?').run(
       p,
       req.session.userId
@@ -243,7 +269,9 @@ router.post('/:provider/unlink', reauthLimit, (req, res) => {
       p,
       req.session.userId
     );
+    return true;
   })();
+  if (!outcome) return res.status(409).json({error:'마지막 로그인 수단은 해제할 수 없어요. 다른 소셜 계정을 먼저 연결해주세요.'});
   res.json({ ok: true });
 });
 router.get('/:provider/callback', async (req, res) => {
@@ -299,14 +327,31 @@ router.get('/:provider/callback', async (req, res) => {
       })();
       return redirectResult(res, 'link', success ? 'linked' : 'conflict');
     }
-    const row = db
+    let row = db
       .prepare(
         'SELECT oi.user_id FROM oauth_identities oi JOIN users u ON u.id=oi.user_id WHERE oi.provider=? AND oi.subject_hash=?'
       )
       .get(p, subject);
+    if (!row && a.mode === 'signup') {
+      const current = await sessionStillExists(req);
+      if (!current?.oauthStarted || current.userId) throw Error('session');
+      // An internal address is only a share identifier, never a real email or credential.
+      // A random unissued password is unusable; password login/reset explicitly rejects social users.
+      const dummyPassword = bcrypt.hashSync(random(), 10);
+      row = db.transaction(() => {
+        const existing = db.prepare('SELECT user_id FROM oauth_identities WHERE provider=? AND subject_hash=?').get(p, subject);
+        if (existing) return existing;
+        const shareAddress = 'social-' + crypto.randomBytes(16).toString('hex') + '@accounts.portfolionote.invalid';
+        const user = db.prepare("INSERT INTO users(email,password_hash,display_name,auth_kind,terms_agreed_at) VALUES(?,?,?,'social',datetime('now'))")
+          .run(shareAddress, dummyPassword, p === 'google' ? 'Google 사용자' : '카카오 사용자');
+        db.prepare('INSERT INTO oauth_identities(provider,subject_hash,user_id) VALUES(?,?,?)').run(p, subject, user.lastInsertRowid);
+        return {user_id: user.lastInsertRowid};
+      })();
+    }
     if (!row) return redirectResult(res, 'login', 'unlinked');
     await regenerate(req);
     req.session.userId = row.user_id;
+    req.session.socialAuthAt = Date.now();
     await saveSession(req);
     return res.redirect(303, '/index.html');
   } catch {
