@@ -108,7 +108,7 @@
         <div class="wn-debt-amount" id="wealthDebt">미확인</div>
         <div class="wn-ratio-row"><span>자산 장부 합계 대비 등록 부채</span><strong id="wealthDebtRatio">미확인</strong></div>
         <div class="wn-meter" aria-hidden="true"><span id="wealthDebtMeter"></span></div>
-        <div class="wn-payment"><span>월 약정 상환액</span><strong id="wealthPayment">미확인</strong></div>
+        <div class="wn-payment"><span>다음 회차 상환액 합계 (기록 기준)</span><strong id="wealthPayment">미확인</strong></div>
         <p id="wealthDebtExcluded" class="wn-muted"></p>
         <div class="wn-debt-actions"><button type="button" id="wealthDebtAdd" class="wn-button wn-primary" disabled>부채 추가</button></div>
       </article>
@@ -177,7 +177,16 @@
         <label>잔액 기준일<input id="wealthDebtDate" class="wn-input" type="date" required></label>
         <label>대출 잔액 (원)<input id="wealthDebtBalance" class="wn-input" type="text" inputmode="numeric" required maxlength="22" autocomplete="off" placeholder="남은 원금"></label>
         <label>최초 대출 원금 (원, 선택)<input id="wealthDebtPrincipal" class="wn-input" type="text" inputmode="numeric" maxlength="22" autocomplete="off" placeholder="모르면 빈칸"></label>
-        <label>월 약정 상환액 (원, 선택)<input id="wealthDebtPayment" class="wn-input" type="text" inputmode="numeric" maxlength="22" autocomplete="off" placeholder="모르면 빈칸"></label>
+        <fieldset class="wn-debt-accounting"><legend>대출 상환 조건 (선택)</legend>
+          <label>연 이자율 (%)<input id="wealthDebtRate" class="wn-input" type="number" min="0" max="100" step="0.000001" inputmode="decimal" placeholder="예: 3.5"></label>
+          <label>만기일<input id="wealthDebtMaturity" class="wn-input" type="date" min="1900-01-01" max="2200-12-31"></label>
+          <label>상환 방식<select id="wealthDebtMethod" class="wn-input"><option value="">미확인</option><option value="equal_payment">원리금 균등</option><option value="equal_principal">원금 균등</option><option value="interest_only">만기 일시상환</option></select></label>
+          <small>금리·만기·상환 방식을 입력하면 현재 기록 잔액 기준으로 예상 원금·이자를 계산합니다. 금리 고정 및 만기일의 일자에 상환하는 것으로 가정하며 실제 잔액은 자동 차감하지 않습니다.</small>
+        </fieldset>
+        <label>직접 확인한 월 상환액 (원, 선택)<input id="wealthDebtPayment" class="wn-input" type="text" inputmode="numeric" maxlength="22" autocomplete="off" placeholder="빈칸이면 자동 추정 (조건 입력 시)"></label>
+        <label>확인한 상환 원금 (원, 선택)<input id="wealthDebtActualPrincipal" class="wn-input" type="text" inputmode="numeric" maxlength="22" placeholder="실제 원금"></label>
+        <label>확인한 이자 (원, 선택)<input id="wealthDebtActualInterest" class="wn-input" type="text" inputmode="numeric" maxlength="22" placeholder="실제 이자"></label>
+        <small>실제 원금과 이자를 입력하면 합계가 직접 확인한 상환액과 일치해야 합니다. 추정 원금·이자는 실제 상환 기록으로 저장되지 않습니다.</small>
         <fieldset class="wn-debt-accounting"><legend>기존 자산에 반영되어 있나요?</legend>
           <label class="wn-check"><input type="radio" name="wealthDebtIncluded" value="true" required> 예. 기존 음수 잔액 또는 순부동산가치에 이미 반영했습니다.</label>
           <label class="wn-check"><input type="radio" name="wealthDebtIncluded" value="false" required> 아니요. 별도로 차감해야 하는 부채입니다.</label>
