@@ -313,12 +313,16 @@ async function saveFinancialGoal() {
   }
 }
 
-async function loadSummary() {
-  try {
-    const res = await portfolioFetch(`${API_BASE}/summary`);
-    if (!res.ok) throw new Error('summary API 응답 오류');
-    const data = await res.json();
-
+// A refresh owns one live valuation response shared by the allocation and evaluation charts.
+let summaryRequest=null, summaryGeneration=0;
+function loadSummary(){
+  const owner=activePortfolioOwnerId, generation=++summaryGeneration;
+  const promise=(async()=>{
+    try{
+      const res=await portfolioFetch(`${API_BASE}/summary`,{cache:'no-store'});
+      if(!res.ok)throw new Error('summary API 응답 오류');
+      const data=await res.json();
+      if(generation!==summaryGeneration||owner!==activePortfolioOwnerId)return null;
     document.getElementById('cashValue').innerHTML =
       `${formatKRW(data.cash)}<span class="unit">원</span>`;
     document.getElementById('realEstateValue').innerHTML =
@@ -335,9 +339,28 @@ async function loadSummary() {
 
     const fxWarning=document.getElementById('fxWarning');if(fxWarning){const notes=[];if(data.fx_estimated)notes.push(FX_LABELS[data.fx?.status]||'환율 추정치');if(data.valuation_estimated)notes.push('일부 평가금액은 이전 시세 또는 매입가 추정치입니다.');if(data.missing_quote_count)notes.push('시세 미확인 '+data.missing_quote_count+'종목');if(data.stale_quote_count)notes.push('이전·갱신 실패 시세 '+data.stale_quote_count+'종목');if(data.unsupported_currencies?.length)notes.push('미환산 통화: '+data.unsupported_currencies.join(', ')+' (합계에서 제외)');fxWarning.textContent=notes.join(' · ');fxWarning.hidden=!notes.length;}
     renderAllocationChart(data);
-  } catch (err) {
-    console.error('요약 카드 로딩 실패:', err);
-  }
+      return data;
+    }catch(err){
+      console.error('요약 카드 로딩 실패:',err);
+      if(generation===summaryGeneration&&owner===activePortfolioOwnerId){
+        if(allocationChartInstance){allocationChartInstance.destroy();allocationChartInstance=null;}
+        setChartNote('allocationChart','allocationBasisNote','현재 자산 평가를 조회하지 못했습니다. 새로고침해주세요.');
+      }
+      return null;
+    }
+  })();
+  summaryRequest={owner,promise};
+  return promise;
+}
+function sharedCurrentSummary(){
+  return summaryRequest?.owner===activePortfolioOwnerId?summaryRequest.promise:loadSummary();
+}
+function setChartNote(canvasId,noteId,message){
+  const canvas=document.getElementById(canvasId);
+  if(!canvas)return;
+  let note=document.getElementById(noteId);
+  if(!note){note=document.createElement('p');note.id=noteId;note.className='field-hint';note.setAttribute('role','status');canvas.parentElement.insertAdjacentElement('afterend',note);}
+  note.textContent=message;
 }
 
 function renderChangeBadge(elementId, changeInfo) {
@@ -367,6 +390,9 @@ function renderAllocationChart(summary) {
     .filter((e) => e.value > 0);
 
   const total = entries.reduce((sum, e) => sum + e.value, 0);
+  const signedTotal=summary.total;
+  const hasNegative=['cash','realEstate','crypto','stock','insurance'].some(k=>Number.isFinite(summary[k])&&summary[k]<0);
+  setChartNote('allocationChart','allocationBasisNote','현재 자산 장부 기준 · 별도 등록 부채를 차감하기 전 (기존 음수 항목은 그대로 포함).'+(hasNegative?' 도넛 비중은 양수 자산에 한하며, 가운데 합계에는 음수도 반영됩니다.':'')+(summary.valuation_estimated?' 일부 평가 추정치 포함.':''));
 
   const centerTextPlugin = {
     id: 'allocationCenterText',
@@ -382,11 +408,11 @@ function renderAllocationChart(summary) {
 
       ctx.font = '600 13px sans-serif';
       ctx.fillStyle = '#9a9aa8';
-      ctx.fillText('자산 합계', centerX, centerY - 14);
+      ctx.fillText('자산 장부 합계', centerX, centerY - 14);
 
       ctx.font = '700 22px sans-serif';
       ctx.fillStyle = '#f5f5f7';
-      ctx.fillText(`${formatKRW(total)}원`, centerX, centerY + 12);
+      ctx.fillText(Number.isFinite(signedTotal)?`${summary.valuation_estimated?'약 ':''}${formatKRW(signedTotal)}원`:'미확인', centerX, centerY + 12);
 
       ctx.restore();
     },
@@ -438,50 +464,70 @@ function renderAllocationChart(summary) {
 /* ---------------------------------------------------------
    월별 자산 성장 추이 (스택 막대그래프)
 --------------------------------------------------------- */
-async function loadNetWorthHistory(days = 365) {
-  try {
-    const res = await portfolioFetch(`${API_BASE}/net-worth-history?days=${days}`);
-    if (!res.ok) throw new Error('net-worth-history API 응답 오류');
-    const rows = await res.json();
-    renderGrowthChart(rows);
-  } catch (err) {
-    console.error('자산 성장 추이 로딩 실패:', err);
+// Never overwrite or duplicate a historical snapshot in storage. A separate current column is
+// computed from the exact /summary object displayed above, even when today's snapshot is stale.
+function growthRows(recorded,summary,today){
+  const rows=recorded.map(r=>({...r,source:'recorded'}));
+  if(summary&&Number.isFinite(summary.total)){
+    const fields={cash_total:'cash',real_estate_total:'realEstate',crypto_total:'crypto',stock_total:'stock',insurance_total:'insurance',total:'total'};
+    const row={snapshot_date:today,source:'current',valuation_basis:'asset_ledger_before_registered_liabilities',valuation_estimated:!!summary.valuation_estimated};
+    Object.entries(fields).forEach(([dest,src])=>{row[dest]=Number.isFinite(summary[src])?summary[src]:null;});
+    rows.push(row);
   }
+  return rows;
+}
+function growthLabel(row){return row.source==='current'?'현재 평가':row.snapshot_date;}
+function growthTooltipTitle(items,rows){
+  const row=rows[items[0]?.dataIndex];
+  return row?(row.source==='current'?row.snapshot_date+' (한국시간) · 현재 평가'+(row.valuation_estimated?' (추정 포함)':''):row.snapshot_date+' · 저장된 해당 일자 기록'):'';
+}
+async function fetchGrowthRows(days){
+  const summaryPromise=sharedCurrentSummary(); // same promise as the doughnut, not a second valuation call
+  let history=[],historyFailed=false,today=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+  try{
+    const res=await portfolioFetch(`${API_BASE}/net-worth-history?days=${encodeURIComponent(days)}`,{cache:'no-store'});
+    if(!res.ok)throw new Error('net-worth-history API 응답 오류');
+    const data=await res.json();
+    if(!Array.isArray(data))throw new Error('기록 형식 오류');
+    history=data;
+    const day=res.headers.get('X-Portfolio-As-Of');
+    if(day&&/^\d{4}-\d{2}-\d{2}$/.test(day))today=day;
+  }catch(err){historyFailed=true;console.error('자산 기록 조회 실패:',err);}
+  const summary=await summaryPromise;
+  return {rows:growthRows(history,summary,today),historyFailed,currentAvailable:!!summary&&Number.isFinite(summary.total)};
+}
+let growthGeneration=0;
+async function loadNetWorthHistory(days = 365) {
+  const gen=++growthGeneration,owner=activePortfolioOwnerId;
+  const result=await fetchGrowthRows(days);
+  if(gen!==growthGeneration||owner!==activePortfolioOwnerId)return;
+  renderGrowthChart(result.rows);
+  const details=['현재 평가: 한눈에 보기와 동일한 기준 (별도 등록 부채 차감 전).','이전 날짜: 저장 당시 자산 기록을 그대로 표시합니다. 과거 부동산에 대출을 음수로 넣었던 경우 현재 평가와 기준이 다를 수 있으며, 과거 대출은 추정하여 수정하지 않습니다.'];
+  if(result.historyFailed)details.push('이전 기록을 조회하지 못했습니다.');
+  if(!result.currentAvailable)details.push('현재 평가 조회 실패 · 이전 기록만 표시.');
+  else if(result.rows.at(-1)?.valuation_estimated)details.push('현재 평가에는 확인되지 않은 시세·환율 추정치가 포함될 수 있습니다.');
+  setChartNote('growthChart','growthBasisNote',details.join(' '));
 }
 
 function renderGrowthChart(rows) {
   const ctx = document.getElementById('growthChart');
-
-  if (growthChartInstance) {
-    growthChartInstance.destroy();
-  }
-  growthChartInstance = new Chart(ctx, {
-    type: 'bar',
-    data: {
-      labels: rows.map((r) => r.snapshot_date),
-      datasets: [
-        { label: CATEGORY_LABELS.cash, data: rows.map((r) => r.cash_total), backgroundColor: CATEGORY_COLORS.cash },
-        { label: CATEGORY_LABELS.stock, data: rows.map((r) => r.stock_total), backgroundColor: CATEGORY_COLORS.stock },
-        { label: CATEGORY_LABELS.realEstate, data: rows.map((r) => r.real_estate_total), backgroundColor: CATEGORY_COLORS.realEstate },
-        { label: CATEGORY_LABELS.crypto, data: rows.map((r) => r.crypto_total), backgroundColor: CATEGORY_COLORS.crypto },
-      ],
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      scales: {
-        x: { stacked: true, ticks: { color: '#9a9aa8', maxTicksLimit: 12 }, grid: { display: false } },
-        y: { stacked: true, ticks: { color: '#9a9aa8' }, grid: { color: '#262633' } },
-      },
-      plugins: {
-        legend: { labels: { color: '#f5f5f7' } },
-        tooltip: {
-          callbacks: {
-            label: (context) => `${context.dataset.label}: ${formatKRW(context.raw)}원`,
-          },
-        },
-      },
-    },
+  if (growthChartInstance) growthChartInstance.destroy();
+  const series=[['cash','cash_total'],['stock','stock_total'],['realEstate','real_estate_total'],['crypto','crypto_total'],['insurance','insurance_total']];
+  growthChartInstance=new Chart(ctx,{
+    type:'bar',
+    data:{labels:rows.map(growthLabel),datasets:series.map(([name,key])=>({
+      label:CATEGORY_LABELS[name],data:rows.map(r=>Number.isFinite(r[key])?r[key]:null),
+      backgroundColor:CATEGORY_COLORS[name],
+      borderColor:rows.map(r=>r.source==='current'?'#f5f5f7':CATEGORY_COLORS[name]),
+      borderWidth:rows.map(r=>r.source==='current'?1.5:0),
+    }))},
+    options:{responsive:true,maintainAspectRatio:false,
+      scales:{x:{stacked:true,ticks:{color:'#9a9aa8',maxTicksLimit:12,autoSkip:true,callback:function(v){return this.getLabelForValue(v);}},grid:{display:false}},y:{stacked:true,ticks:{color:'#9a9aa8'},grid:{color:'#262633'}}},
+      plugins:{legend:{labels:{color:'#f5f5f7'}},tooltip:{mode:'index',intersect:false,callbacks:{
+        title:items=>growthTooltipTitle(items,rows),
+        label:context=>context.dataset.label+': '+(Number.isFinite(context.raw)?formatKRW(context.raw)+'원':'미확인'),
+        footer:items=>{const row=rows[items[0]?.dataIndex];return Number.isFinite(row?.total)?'장부 합계: '+formatKRW(row.total)+'원':'';},
+      }}}}
   });
 }
 
@@ -774,11 +820,14 @@ async function loadSectorChart(filters = {}) {
   }
 }
 
+let stockGrowthGeneration=0;
 async function loadStockGrowthChart(days = 365) {
+  const gen=++stockGrowthGeneration,owner=activePortfolioOwnerId;
   try {
-    const res = await portfolioFetch(`${API_BASE}/net-worth-history?days=${days}`);
-    if (!res.ok) throw new Error('net-worth-history API 응답 오류');
-    const rows = await res.json();
+    const result=await fetchGrowthRows(days);
+    if(gen!==stockGrowthGeneration||owner!==activePortfolioOwnerId)return;
+    const rows=result.rows;
+    setChartNote('stockGrowthChart','stockGrowthBasisNote','일별 기록과 현재 평가를 별도로 표시합니다. 매수·매도에 따른 평가금액 변화이며 손익률은 아닙니다.'+(result.historyFailed?' 이전 기록 조회 실패.':'')+(!result.currentAvailable?' 현재 평가 조회 실패.':''));
 
     const ctx = document.getElementById('stockGrowthChart');
     if (stockGrowthChartInstance) {
@@ -787,7 +836,7 @@ async function loadStockGrowthChart(days = 365) {
     stockGrowthChartInstance = new Chart(ctx, {
       type: 'line',
       data: {
-        labels: rows.map((r) => r.snapshot_date),
+        labels: rows.map(growthLabel),
         datasets: [
           {
             label: '주식 평가금액',
@@ -796,7 +845,7 @@ async function loadStockGrowthChart(days = 365) {
             backgroundColor: 'rgba(244, 63, 94, 0.25)',
             fill: true,
             tension: 0.2,
-            pointRadius: 0,
+            pointRadius: rows.map(r=>r.source==='current'?4:0),
           },
         ],
       },
@@ -811,7 +860,8 @@ async function loadStockGrowthChart(days = 365) {
           legend: { labels: { color: '#f5f5f7' } },
           tooltip: {
             callbacks: {
-              label: (context) => `${formatKRW(context.raw)}원`,
+              title:items=>growthTooltipTitle(items,rows),
+              label: (context) => Number.isFinite(context.raw)?`${formatKRW(context.raw)}원`:'미확인',
             },
           },
         },
@@ -828,8 +878,10 @@ async function loadCryptoGrowthChart(days=365){
   const generation=++cryptoFlowGeneration,owner=activePortfolioOwnerId,mode=document.getElementById('cryptoGrowthModeSelect')?.value||'valuation',status=document.getElementById('cryptoFlowStatus');
   const isRealized=mode==='realized';if(status)status.textContent='기록 조회 중…';
   try{
-    const res=await portfolioFetch(isRealized?API_BASE+'/transactions?assetType=crypto&tradeType=sell':API_BASE+'/net-worth-history?days='+encodeURIComponent(days));if(!res.ok)throw Error('history');
-    const rows=await res.json();if(generation!==cryptoFlowGeneration||owner!==activePortfolioOwnerId)return;
+    let rows,result;
+    if(isRealized){const res=await portfolioFetch(API_BASE+'/transactions?assetType=crypto&tradeType=sell',{cache:'no-store'});if(!res.ok)throw Error('history');rows=await res.json();}
+    else{result=await fetchGrowthRows(days);rows=result.rows;}
+    if(generation!==cryptoFlowGeneration||owner!==activePortfolioOwnerId)return;
     let labels=[],values=[],unknown=0;
     if(isRealized){
       const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
@@ -838,9 +890,9 @@ async function loadCryptoGrowthChart(days=365){
       for(const row of rows){const date=String(row.trade_date||'').slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<from||date>today)continue;const g=group.get(date)||{sum:0,missing:false};if(Number.isFinite(row.realized_pnl))g.sum+=row.realized_pnl;else {g.missing=true;unknown++;}group.set(date,g);}
       labels=[...group.keys()].sort();values=labels.map(d=>group.get(d).missing?null:group.get(d).sum);
       if(status)status.textContent=labels.length?'거래 원장에 기록된 매도 실현손익 (원) · 확인 불가 기록 '+unknown+'건은 그래프에서 제외':'선택한 기간에 코인 매도 기록이 없습니다.';
-    }else{labels=rows.map(r=>r.snapshot_date);values=rows.map(r=>r.crypto_total??null);if(status)status.textContent=labels.length?'일별 평가금액 기록 · 매수·매도에 따라 달라지며 과거 손익률은 제공되지 않습니다.':'선택한 기간에 코인 평가금액 기록이 없습니다.';}
+    }else{labels=rows.map(growthLabel);values=rows.map(r=>r.crypto_total??null);if(status)status.textContent=(labels.length?'일별 기록과 현재 평가 · 매수·매도에 따라 달라지며 과거 손익률은 제공되지 않습니다.':'선택한 기간에 코인 평가금액 기록이 없습니다.')+(result.historyFailed?' 이전 기록 조회 실패.':'')+(!result.currentAvailable?' 현재 평가 조회 실패.':'');}
     if(cryptoGrowthChartInstance)cryptoGrowthChartInstance.destroy();
-    cryptoGrowthChartInstance=new Chart(ctx,{type:isRealized?'bar':'line',data:{labels,datasets:[{label:isRealized?'기록된 실현손익':'코인 평가금액 (손익률 아님)',data:values,borderColor:isRealized?values.map(v=>v!==null&&v<0?'#60a5fa':'#f87171'):'#22d3ee',backgroundColor:isRealized?values.map(v=>v!==null&&v<0?'#60a5fa':'#f87171'):'rgba(34,211,238,0.16)',fill:!isRealized,tension:.2,pointRadius:2,maxBarThickness:48,spanGaps:false}]},options:{responsive:true,maintainAspectRatio:false,scales:{x:{ticks:{color:'#9a9aa8',maxTicksLimit:10},grid:{display:false}},y:{ticks:{color:'#9a9aa8'},grid:{color:'#262633'}}},plugins:{tooltip:{callbacks:{label:context=>Number.isFinite(context.raw)?(isRealized?signedAmount(context.raw):formatKRW(context.raw)+'원'):'기록 없음'}},legend:{labels:{color:'#f5f5f7'}}}}});
+    cryptoGrowthChartInstance=new Chart(ctx,{type:isRealized?'bar':'line',data:{labels,datasets:[{label:isRealized?'기록된 실현손익':'코인 평가금액 (손익률 아님)',data:values,borderColor:isRealized?values.map(v=>v!==null&&v<0?'#60a5fa':'#f87171'):'#22d3ee',backgroundColor:isRealized?values.map(v=>v!==null&&v<0?'#60a5fa':'#f87171'):'rgba(34,211,238,0.16)',fill:!isRealized,tension:.2,pointRadius:2,maxBarThickness:48,spanGaps:false}]},options:{responsive:true,maintainAspectRatio:false,scales:{x:{ticks:{color:'#9a9aa8',maxTicksLimit:10},grid:{display:false}},y:{ticks:{color:'#9a9aa8'},grid:{color:'#262633'}}},plugins:{tooltip:{callbacks:{title:items=>isRealized?(items[0]?.label||''):growthTooltipTitle(items,rows),label:context=>Number.isFinite(context.raw)?(isRealized?signedAmount(context.raw):formatKRW(context.raw)+'원'):'기록 없음'}},legend:{labels:{color:'#f5f5f7'}}}}});
   }catch(err){if(generation===cryptoFlowGeneration&&owner===activePortfolioOwnerId){if(cryptoGrowthChartInstance){cryptoGrowthChartInstance.destroy();cryptoGrowthChartInstance=null;}if(status)status.textContent='기록 조회에 실패했습니다. 다시 시도해주세요.';}console.error('코인 흐름 로딩 실패',err);}
 }
 async function loadCryptoRealizedPnl(){
