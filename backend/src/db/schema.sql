@@ -137,3 +137,75 @@ CREATE TABLE IF NOT EXISTS oauth_attempts (state_hash TEXT PRIMARY KEY, session_
 CREATE INDEX IF NOT EXISTS idx_oauth_attempts_expires ON oauth_attempts(expires_at);
 
 CREATE TABLE IF NOT EXISTS portfolio_mutations (actor_id INTEGER NOT NULL,owner_id INTEGER NOT NULL,request_id TEXT NOT NULL,operation TEXT NOT NULL,payload_hash TEXT NOT NULL,result_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT(datetime('now')),PRIMARY KEY(actor_id,owner_id,request_id));
+
+
+-- 부채: 사용자가 확인한 KRW 기준 기록. 기존 자산/거래/스냅샷을 소급 변경하지 않습니다.
+CREATE TABLE IF NOT EXISTS liabilities (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_liabilities_user ON liabilities(user_id);
+
+-- 동일 날짜 정정도 새 행으로 기록. 해당 날짜 이전/당일 중 최신 입력을 사용합니다.
+CREATE TABLE IF NOT EXISTS liability_observations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  liability_id INTEGER NOT NULL REFERENCES liabilities(id) ON DELETE CASCADE,
+  as_of TEXT NOT NULL,
+  principal_krw INTEGER CHECK(principal_krw IS NULL OR (typeof(principal_krw)='integer' AND principal_krw>=0)),
+  balance_krw INTEGER NOT NULL CHECK(typeof(balance_krw)='integer' AND balance_krw>=0),
+  monthly_payment_krw INTEGER CHECK(monthly_payment_krw IS NULL OR (typeof(monthly_payment_krw)='integer' AND monthly_payment_krw>=0)),
+  already_in_assets INTEGER NOT NULL CHECK(already_in_assets IN (0,1)),
+  recorded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_liability_observations_date ON liability_observations(liability_id,as_of,id);
+
+-- 결산 분류 금액은 사용자가 확인한 수치만 입력. NULL은 미확인, 0은 확인된 0원.
+-- 마감 후 사용한 기초/기말 수치와 잔차를 저장하여 이후 현재 시세나 입력 정정의 영향을 차단합니다.
+CREATE TABLE IF NOT EXISTS monthly_reconciliations (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  month TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','closed')),
+  contribution_krw INTEGER,
+  investment_return_krw INTEGER,
+  fx_krw INTEGER,
+  adjustment_krw INTEGER,
+  manual_opening_net_assets_krw INTEGER,
+  manual_closing_net_assets_krw INTEGER,
+  manual_confirmed_at TEXT,
+  opening_as_of TEXT,
+  opening_net_assets_krw INTEGER,
+  opening_source TEXT,
+  closing_as_of TEXT,
+  closing_net_assets_krw INTEGER,
+  closing_source TEXT,
+  change_krw INTEGER,
+  unclassified_krw INTEGER,
+  close_warnings_json TEXT,
+  closed_at TEXT,
+  closed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY(user_id,month),
+  CHECK(status='draft' OR (
+    opening_as_of IS NOT NULL AND closing_as_of IS NOT NULL AND opening_net_assets_krw IS NOT NULL
+    AND closing_net_assets_krw IS NOT NULL AND opening_source IS NOT NULL AND closing_source IS NOT NULL
+    AND change_krw IS NOT NULL AND unclassified_krw IS NOT NULL AND closed_at IS NOT NULL
+    AND change_krw=closing_net_assets_krw-opening_net_assets_krw
+    AND unclassified_krw=change_krw-COALESCE(contribution_krw,0)-COALESCE(investment_return_krw,0)-COALESCE(fx_krw,0)-COALESCE(adjustment_krw,0)
+  ))
+);
+
+-- 실시간 가격·환율 표시 품질 메타데이터 (원래 시세 기록은 그대로 유지).
+CREATE TABLE IF NOT EXISTS quote_observations (
+  symbol TEXT NOT NULL, asset_type TEXT NOT NULL, date TEXT NOT NULL, fetched_at TEXT NOT NULL,
+  source TEXT NOT NULL, observed_at TEXT, PRIMARY KEY(symbol,asset_type,date)
+);
+CREATE TABLE IF NOT EXISTS quote_refresh_attempts (
+  symbol TEXT NOT NULL, asset_type TEXT NOT NULL, attempted_at TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('ok','error')), PRIMARY KEY(symbol,asset_type)
+);
