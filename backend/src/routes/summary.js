@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { db } = require('../db');
 const { toKRW } = require('../config');
+const { getLastUpdatedAt }=require('../services/exchangeRateService');
 const { requireAuth } = require('../middleware/requireAuth');
 const { resolveOwner } = require('../middleware/resolveOwner');
 
@@ -19,15 +20,9 @@ function computeChange(current, baseline) {
 router.get('/', (req, res) => {
   const userId = req.ownerId;
 
-  const cash = db
-    .prepare('SELECT COALESCE(SUM(balance), 0) AS total FROM cash_accounts WHERE user_id = ?')
-    .get(userId).total;
-  const realEstate = db
-    .prepare('SELECT COALESCE(SUM(balance), 0) AS total FROM real_estates WHERE user_id = ?')
-    .get(userId).total;
-  const insurance = db
-    .prepare('SELECT COALESCE(SUM(balance), 0) AS total FROM insurances WHERE user_id = ?')
-    .get(userId).total;
+  const cash = db.prepare('SELECT currency, SUM(balance) AS amount FROM cash_accounts WHERE user_id = ? GROUP BY currency').all(userId).reduce((sum,row)=>sum+toKRW(row.amount,String(row.currency).trim().toUpperCase()),0);
+  const realEstate = db.prepare('SELECT currency, SUM(balance) AS amount FROM real_estates WHERE user_id = ? GROUP BY currency').all(userId).reduce((sum,row)=>sum+toKRW(row.amount,String(row.currency).trim().toUpperCase()),0);
+  const insurance = db.prepare('SELECT currency, SUM(balance) AS amount FROM insurances WHERE user_id = ? GROUP BY currency').all(userId).reduce((sum,row)=>sum+toKRW(row.amount,String(row.currency).trim().toUpperCase()),0);
 
   const holdings = db.prepare('SELECT * FROM holdings WHERE user_id = ?').all(userId);
 
@@ -54,6 +49,9 @@ router.get('/', (req, res) => {
   });
 
   const total = cash + realEstate + insurance + cryptoTotal + stockTotal;
+  const currencies=[];for(const table of ['cash_accounts','real_estates','insurances','holdings'])currencies.push(...db.prepare('SELECT DISTINCT currency FROM '+table+' WHERE user_id=?').all(userId).map(r=>String(r.currency).trim().toUpperCase()));
+  const unsupported=[...new Set(currencies.filter(c=>!['KRW','USD'].includes(c)))];
+  const fxEst=currencies.includes('USD')&&!getLastUpdatedAt();
 
   const baseline = db
     .prepare(
@@ -71,6 +69,7 @@ router.get('/', (req, res) => {
   const totalChange = computeChange(total, baseline?.total);
 
   res.json({
+    unsupported_currencies:unsupported, fx_estimated:fxEst,
     cash: Math.round(cash),
     realEstate: Math.round(realEstate),
     crypto: Math.round(cryptoTotal),

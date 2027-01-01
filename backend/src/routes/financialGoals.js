@@ -9,15 +9,9 @@ router.use(requireAuth, resolveOwner);
 
 // 지금 시점 기준 총자산(현금+부동산+보험+주식+코인, KRW)을 계산합니다.
 function computeCurrentTotal(userId) {
-  const cash = db
-    .prepare('SELECT COALESCE(SUM(balance), 0) AS total FROM cash_accounts WHERE user_id = ?')
-    .get(userId).total;
-  const realEstate = db
-    .prepare('SELECT COALESCE(SUM(balance), 0) AS total FROM real_estates WHERE user_id = ?')
-    .get(userId).total;
-  const insurance = db
-    .prepare('SELECT COALESCE(SUM(balance), 0) AS total FROM insurances WHERE user_id = ?')
-    .get(userId).total;
+  const cash = db.prepare('SELECT currency, SUM(balance) AS amount FROM cash_accounts WHERE user_id = ? GROUP BY currency').all(userId).reduce((sum,row)=>sum+toKRW(row.amount,String(row.currency).trim().toUpperCase()),0);
+  const realEstate = db.prepare('SELECT currency, SUM(balance) AS amount FROM real_estates WHERE user_id = ? GROUP BY currency').all(userId).reduce((sum,row)=>sum+toKRW(row.amount,String(row.currency).trim().toUpperCase()),0);
+  const insurance = db.prepare('SELECT currency, SUM(balance) AS amount FROM insurances WHERE user_id = ? GROUP BY currency').all(userId).reduce((sum,row)=>sum+toKRW(row.amount,String(row.currency).trim().toUpperCase()),0);
 
   const holdings = db.prepare('SELECT * FROM holdings WHERE user_id = ?').all(userId);
   let stockAndCryptoTotal = 0;

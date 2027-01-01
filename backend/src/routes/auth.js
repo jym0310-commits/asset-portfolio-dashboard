@@ -5,6 +5,8 @@ const crypto = require('crypto');
 const { db } = require('../db');
 const { sendPasswordResetEmail } = require('../services/emailService');
 
+function establishSession(req,res,user,status=200){req.session.regenerate(err=>{if(err)return res.status(500).json({error:'로그인 세션 생성 실패'});req.session.userId=user.id;req.session.save(err2=>{if(err2)return res.status(500).json({error:'로그인 세션 저장 실패'});res.status(status).json(user);});});}
+
 // POST /api/auth/signup - 회원가입
 router.post('/signup', (req, res) => {
   const { email, password, display_name, terms_agreed } = req.body;
@@ -31,13 +33,7 @@ router.post('/signup', (req, res) => {
     )
     .run(email, passwordHash, display_name || null);
 
-  req.session.userId = result.lastInsertRowid;
-
-  res.status(201).json({
-    id: result.lastInsertRowid,
-    email,
-    display_name: display_name || null,
-  });
+  return establishSession(req,res,{id:result.lastInsertRowid,email,display_name:display_name||null},201);
 });
 
 // POST /api/auth/login - 로그인
@@ -58,9 +54,7 @@ router.post('/login', (req, res) => {
     return res.status(401).json({ error: '이메일 또는 비밀번호가 올바르지 않습니다.' });
   }
 
-  req.session.userId = user.id;
-
-  res.json({ id: user.id, email: user.email, display_name: user.display_name });
+  return establishSession(req,res,{id:user.id,email:user.email,display_name:user.display_name});
 });
 
 // POST /api/auth/logout - 로그아웃
@@ -158,4 +152,5 @@ router.post('/reset-password', (req, res) => {
   res.json({ success: true });
 });
 
+router.use('/oauth', require('./oauth'));
 module.exports = router;

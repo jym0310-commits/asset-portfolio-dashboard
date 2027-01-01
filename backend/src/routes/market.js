@@ -5,7 +5,20 @@ const { getDomesticIndex, getOverseasPrice } = require('../services/kisApi');
 const { getTickerPrices } = require('../services/upbitApi');
 const { getUsdKrwRate } = require('../services/fxService');
 
+const { searchSymbols } = require('../services/symbolCatalog');
+
 router.use(requireAuth);
+
+router.get('/symbols', async (req,res) => {
+  const q=typeof req.query.q==='string'?req.query.q.trim():'';
+  const type=req.query.type||'all';
+  if(!['all','domestic_stock','overseas_stock','crypto'].includes(type)||q.length>60) return res.status(400).json({error:'Invalid search'});
+  if(!q) return res.json({items:[],partial:false});
+  try {res.set('Cache-Control','no-store');res.json(await searchSymbols(q,type));}
+  catch {res.status(503).json({error:'Symbol lookup temporarily unavailable'});}
+});
+
+
 
 router.get('/overview', async (req, res) => {
   const result = {};

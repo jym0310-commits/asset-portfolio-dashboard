@@ -64,7 +64,7 @@ function runMigrations() {
     .get();
   if (transactionsExists) {
     ensureColumn('transactions', 'holding_id', 'INTEGER REFERENCES holdings(id)');
-    backfillTransactionHoldingIds();
+    ensureColumn('transactions', 'fx_rate', 'REAL');
   }
 }
 

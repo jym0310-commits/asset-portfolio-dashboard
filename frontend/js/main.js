@@ -1,6 +1,21 @@
 // API는 같은 서버(Express)에서 정적 파일과 함께 서빙되므로 상대경로만 써도 됩니다.
 const API_BASE = '/api';
 
+let activePortfolioOwnerId=null;
+async function portfolioFetch(url,options={}){
+ if(!activePortfolioOwnerId)throw new Error('포트폴리오를 먼저 선택해주세요.');
+ const headers=new Headers(options.headers||{});headers.set('X-Portfolio-Owner',String(activePortfolioOwnerId));
+ if(options.method==='POST'&&modalOperationId&&['/api/holdings','/api/transactions/sell','/api/cash','/api/real-estate'].includes(String(url)))headers.set('Idempotency-Key',modalOperationId);
+ const res=await fetch(url,{...options,headers});
+ if(!res.ok&&[400,403].includes(res.status)){
+   const err=await res.clone().json().catch(()=>({}));
+   if(err.code==='PORTFOLIO_PERMISSION_REVOKED'||err.code==='PORTFOLIO_CONTEXT_REQUIRED')throw new Error(err.error||'포트폴리오 권한을 다시 확인해주세요.');
+ }
+ return res;
+}
+async function requireSaved(res){if(!res.ok){const e=await res.json().catch(()=>({}));throw new Error(e.error||'저장에 실패했습니다. 입력값을 확인해주세요.');}return res;}
+
+
 const CATEGORY_COLORS = {
   cash: '#a855f7',
   realEstate: '#ec4899',
@@ -205,7 +220,7 @@ async function loadFinancialGoal() {
   const textEl = document.getElementById('goalProgressText');
 
   try {
-    const res = await fetch(`${API_BASE}/financial-goals/${year}`);
+    const res = await portfolioFetch(`${API_BASE}/financial-goals/${year}`);
     if (!res.ok) throw new Error('재무목표 API 응답 오류');
     const data = await res.json();
 
@@ -241,7 +256,7 @@ async function saveFinancialGoal() {
   }
 
   try {
-    const res = await fetch(`${API_BASE}/financial-goals`, {
+    const res = await portfolioFetch(`${API_BASE}/financial-goals`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ year, target_amount: targetAmount }),
@@ -259,7 +274,7 @@ async function saveFinancialGoal() {
 
 async function loadSummary() {
   try {
-    const res = await fetch(`${API_BASE}/summary`);
+    const res = await portfolioFetch(`${API_BASE}/summary`);
     if (!res.ok) throw new Error('summary API 응답 오류');
     const data = await res.json();
 
@@ -277,6 +292,7 @@ async function loadSummary() {
     renderChangeBadge('cryptoChange', data.changes?.crypto);
     renderChangeBadge('stockChange', data.changes?.stock);
 
+    const fxWarning=document.getElementById('fxWarning');if(fxWarning){const notes=[];if(data.fx_estimated)notes.push('최신 환율을 아직 받지 못해 평가금액은 추정치입니다.');if(data.unsupported_currencies?.length)notes.push('미환산 통화: '+data.unsupported_currencies.join(', ')+' (합계에서 제외)');fxWarning.textContent=notes.join(' · ');fxWarning.hidden=!notes.length;}
     renderAllocationChart(data);
   } catch (err) {
     console.error('요약 카드 로딩 실패:', err);
@@ -383,7 +399,7 @@ function renderAllocationChart(summary) {
 --------------------------------------------------------- */
 async function loadNetWorthHistory(days = 365) {
   try {
-    const res = await fetch(`${API_BASE}/net-worth-history?days=${days}`);
+    const res = await portfolioFetch(`${API_BASE}/net-worth-history?days=${days}`);
     if (!res.ok) throw new Error('net-worth-history API 응답 오류');
     const rows = await res.json();
     renderGrowthChart(rows);
@@ -433,7 +449,7 @@ function renderGrowthChart(rows) {
 --------------------------------------------------------- */
 async function loadCashTable() {
   try {
-    const res = await fetch(`${API_BASE}/cash`);
+    const res = await portfolioFetch(`${API_BASE}/cash`);
     if (!res.ok) throw new Error('cash API 응답 오류');
     const rows = await res.json();
 
@@ -452,7 +468,7 @@ async function loadCashTable() {
         (r) => `<tr>
           <td>${escapeHtml(r.account_name)}</td>
           <td>${escapeHtml(r.currency)}</td>
-          <td>${formatKRW(r.balance)}</td>
+          <td>${Number(r.balance).toLocaleString('ko-KR',{maximumFractionDigits:8})}</td>
           <td class="action-cell">
             <button class="btn btn-sm btn-edit" onclick="openCashForm(cashRowCache[${r.id}])">수정</button>
             <button class="btn btn-sm btn-danger" onclick="deleteCash(${r.id})">삭제</button>
@@ -467,7 +483,7 @@ async function loadCashTable() {
 
 async function loadRealEstateTable() {
   try {
-    const res = await fetch(`${API_BASE}/real-estate`);
+    const res = await portfolioFetch(`${API_BASE}/real-estate`);
     if (!res.ok) throw new Error('real-estate API 응답 오류');
     const rows = await res.json();
 
@@ -486,7 +502,7 @@ async function loadRealEstateTable() {
         (r) => `<tr>
           <td>${escapeHtml(r.item_name)}</td>
           <td>${escapeHtml(r.currency)}</td>
-          <td>${formatKRW(r.balance)}</td>
+          <td>${Number(r.balance).toLocaleString('ko-KR',{maximumFractionDigits:8})}</td>
           <td class="action-cell">
             <button class="btn btn-sm btn-edit" onclick="openRealEstateForm(realEstateRowCache[${r.id}])">수정</button>
             <button class="btn btn-sm btn-danger" onclick="deleteRealEstate(${r.id})">삭제</button>
@@ -501,7 +517,7 @@ async function loadRealEstateTable() {
 
 async function loadCryptoTable() {
   try {
-    const res = await fetch(`${API_BASE}/holdings?type=crypto`);
+    const res = await portfolioFetch(`${API_BASE}/holdings?type=crypto`);
     if (!res.ok) throw new Error('holdings(crypto) API 응답 오류');
     const rows = await res.json();
 
@@ -544,15 +560,15 @@ async function loadHoldingsTable(filters = {}) {
     let rows = [];
     if (market === 'all') {
       const [domesticRes, overseasRes] = await Promise.all([
-        fetch(`${API_BASE}/holdings?type=domestic_stock&${params.toString()}`),
-        fetch(`${API_BASE}/holdings?type=overseas_stock&${params.toString()}`),
+        portfolioFetch(`${API_BASE}/holdings?type=domestic_stock&${params.toString()}`),
+        portfolioFetch(`${API_BASE}/holdings?type=overseas_stock&${params.toString()}`),
       ]);
       if (!domesticRes.ok || !overseasRes.ok) throw new Error('holdings API 응답 오류');
       const domestic = await domesticRes.json();
       const overseas = await overseasRes.json();
       rows = [...domestic, ...overseas];
     } else {
-      const res = await fetch(`${API_BASE}/holdings?type=${market}&${params.toString()}`);
+      const res = await portfolioFetch(`${API_BASE}/holdings?type=${market}&${params.toString()}`);
       if (!res.ok) throw new Error('holdings API 응답 오류');
       rows = await res.json();
     }
@@ -572,7 +588,7 @@ async function loadHoldingsTable(filters = {}) {
 
     // 같은 종목(symbol)이 여러 계좌에 나뉘어 있으면 하나의 요약 행으로 묶어서 보여줍니다.
     // (예: TIGER 미국S&P500을 3개 계좌에 나눠 갖고 있어도 목록에는 1줄만 표시)
-    const groupsBySymbol = {};
+    const groupsBySymbol = Object.create(null);
     rows.forEach((r) => {
       if (!groupsBySymbol[r.symbol]) {
         groupsBySymbol[r.symbol] = {
@@ -687,7 +703,7 @@ async function loadSectorChart(filters = {}) {
   try {
     const { market = 'all', institution = 'all' } = filters;
     const params = new URLSearchParams({ market, institution });
-    const res = await fetch(`${API_BASE}/holdings/sector-breakdown?${params.toString()}`);
+    const res = await portfolioFetch(`${API_BASE}/holdings/sector-breakdown?${params.toString()}`);
     if (!res.ok) throw new Error('sector-breakdown API 응답 오류');
     const rows = await res.json();
 
@@ -728,7 +744,7 @@ async function loadSectorChart(filters = {}) {
 
 async function loadStockGrowthChart(days = 365) {
   try {
-    const res = await fetch(`${API_BASE}/net-worth-history?days=${days}`);
+    const res = await portfolioFetch(`${API_BASE}/net-worth-history?days=${days}`);
     if (!res.ok) throw new Error('net-worth-history API 응답 오류');
     const rows = await res.json();
 
@@ -779,13 +795,13 @@ async function loadRealizedPnl(filters = {}) {
     const { market = 'all' } = filters;
     const yearSelect = document.getElementById('realizedPnlYearSelect');
     const year = yearSelect && yearSelect.value ? yearSelect.value : new Date().getFullYear();
-    const res = await fetch(`${API_BASE}/holdings/realized-pnl?year=${year}&market=${market}`);
+    const res = await portfolioFetch(`${API_BASE}/holdings/realized-pnl?year=${year}&market=${market}`);
     if (!res.ok) throw new Error('realized-pnl API 응답 오류');
     const data = await res.json();
 
     const el = document.getElementById('realizedPnlValue');
     el.textContent = `${data.realized_pnl >= 0 ? '+' : ''}${formatKRW(data.realized_pnl)}원`;
-    el.className = `stat-value ${data.realized_pnl >= 0 ? 'value-up' : 'value-down'}`;
+    el.className = `stat-value ${data.realized_pnl >= 0 ? 'value-up' : 'value-down'}`; if(data.unresolved_count)el.textContent+=' (환율 미확인 '+data.unresolved_count+'건 제외)';
   } catch (err) {
     console.error('매도 실현손익 로딩 실패:', err);
   }
@@ -795,7 +811,7 @@ async function loadRealizedPnlYears() {
   const select = document.getElementById('realizedPnlYearSelect');
   const currentYear = new Date().getFullYear().toString();
   try {
-    const res = await fetch(`${API_BASE}/transactions/sell-years`);
+    const res = await portfolioFetch(`${API_BASE}/transactions/sell-years`);
     if (!res.ok) throw new Error('sell-years API 응답 오류');
     const years = await res.json();
     select.innerHTML = years.map((y) => `<option value="${y}">${y}년</option>`).join('');
@@ -809,7 +825,7 @@ async function loadStockSummary(filters = {}) {
   try {
     const { market = 'all', institution = 'all' } = filters;
     const params = new URLSearchParams({ market, institution });
-    const res = await fetch(`${API_BASE}/holdings/stock-summary?${params.toString()}`);
+    const res = await portfolioFetch(`${API_BASE}/holdings/stock-summary?${params.toString()}`);
     if (!res.ok) throw new Error('stock-summary API 응답 오류');
     const data = await res.json();
 
@@ -825,7 +841,7 @@ async function loadStockSummary(filters = {}) {
 
 async function loadInstitutionOptions() {
   try {
-    const res = await fetch(`${API_BASE}/holdings/institutions`);
+    const res = await portfolioFetch(`${API_BASE}/holdings/institutions`);
     if (!res.ok) throw new Error('institutions API 응답 오류');
     const institutions = await res.json();
 
@@ -892,12 +908,34 @@ const modalTitleEl = document.getElementById('modalTitle');
 const modalBodyEl = document.getElementById('modalBody');
 const modalFormEl = document.getElementById('modalForm');
 let modalSubmitHandler = null;
+let modalOperationId = null;
+
+// Mobile keyboards resize the visual viewport without always resizing CSS vh.
+function syncModalViewport() {
+  const viewport = window.visualViewport;
+  const root = document.documentElement;
+  if (viewport && Math.abs(viewport.scale - 1) < 0.01) {
+    root.style.setProperty('--modal-viewport-height', viewport.height + 'px');
+    root.style.setProperty('--modal-viewport-top', viewport.offsetTop + 'px');
+  } else {
+    root.style.removeProperty('--modal-viewport-height');
+    root.style.removeProperty('--modal-viewport-top');
+  }
+}
+window.visualViewport?.addEventListener('resize', syncModalViewport);
+window.visualViewport?.addEventListener('scroll', syncModalViewport);
+window.addEventListener('resize', syncModalViewport);
+syncModalViewport();
+
 
 function openModal(title, fieldsHtml, onSubmit) {
   modalTitleEl.textContent = title;
   modalBodyEl.innerHTML = fieldsHtml;
   modalSubmitHandler = onSubmit;
+  modalOperationId=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
   modalEl.classList.remove('hidden');
+  syncModalViewport();
+  modalEl.querySelector('.modal').scrollTop = 0;
 }
 
 function closeModal() {
@@ -905,12 +943,14 @@ function closeModal() {
   modalSubmitHandler = null;
 }
 
+let modalSaving = false;
 modalFormEl.addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (modalSubmitHandler) {
-    const formData = new FormData(modalFormEl);
-    await modalSubmitHandler(formData);
-  }
+  if (!modalSubmitHandler || modalSaving) return;
+  const handler=modalSubmitHandler, formData=new FormData(modalFormEl);
+  const save=modalFormEl.querySelector('button[type=submit]'),cancel=document.getElementById('modalCancelBtn');
+  const original=save.textContent;modalSaving=true;save.disabled=true;cancel.disabled=true;save.textContent='저장 중…';
+  try{await handler(formData);}catch(err){alert(err.message||'저장 실패. 입력값을 유지했습니다.');}finally{modalSaving=false;save.disabled=false;cancel.disabled=false;save.textContent=original;}
 });
 
 document.getElementById('modalCancelBtn').addEventListener('click', closeModal);
@@ -935,7 +975,7 @@ function openCashForm(row) {
     </div>
     <div class="form-field">
       <label>잔액</label>
-      <input name="balance" type="number" step="1" required value="${isEdit ? row.balance : 0}">
+      <input name="balance" type="number" step="any" required value="${escapeHtml(isEdit ? row.balance : 0)}">
     </div>
   `;
 
@@ -946,11 +986,12 @@ function openCashForm(row) {
     const url = isEdit ? `${API_BASE}/cash/${row.id}` : `${API_BASE}/cash`;
     const method = isEdit ? 'PUT' : 'POST';
 
-    await fetch(url, {
+    const savedRes = await portfolioFetch(url, {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    await requireSaved(savedRes);
 
     closeModal();
     refreshAll();
@@ -959,7 +1000,7 @@ function openCashForm(row) {
 
 async function deleteCash(id) {
   if (!confirm('이 현금 계좌를 삭제하시겠습니까?')) return;
-  await fetch(`${API_BASE}/cash/${id}`, { method: 'DELETE' });
+  try { await requireSaved(await portfolioFetch(`${API_BASE}/cash/${id}`, { method: 'DELETE' })); } catch(err) { alert(err.message); return; }
   refreshAll();
 }
 
@@ -979,7 +1020,7 @@ function openRealEstateForm(row) {
     </div>
     <div class="form-field">
       <label>잔액</label>
-      <input name="balance" type="number" step="1" required value="${isEdit ? row.balance : 0}">
+      <input name="balance" type="number" step="any" required value="${escapeHtml(isEdit ? row.balance : 0)}">
     </div>
   `;
 
@@ -990,11 +1031,12 @@ function openRealEstateForm(row) {
     const url = isEdit ? `${API_BASE}/real-estate/${row.id}` : `${API_BASE}/real-estate`;
     const method = isEdit ? 'PUT' : 'POST';
 
-    await fetch(url, {
+    const savedRes = await portfolioFetch(url, {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    await requireSaved(savedRes);
 
     closeModal();
     refreshAll();
@@ -1003,13 +1045,58 @@ function openRealEstateForm(row) {
 
 async function deleteRealEstate(id) {
   if (!confirm('이 부동산 항목을 삭제하시겠습니까?')) return;
-  await fetch(`${API_BASE}/real-estate/${id}`, { method: 'DELETE' });
+  try { await requireSaved(await portfolioFetch(`${API_BASE}/real-estate/${id}`, { method: 'DELETE' })); } catch(err) { alert(err.message); return; }
   refreshAll();
 }
 
 /* ---------------------------------------------------------
    보유 종목(주식/코인) 추가/수정/삭제
 --------------------------------------------------------- */
+function setupSymbolLookup() {
+  const input=document.getElementById('symbolLookup');
+  if(!input) return;
+  const list=document.getElementById('symbolLookupResults');
+  const status=document.getElementById('symbolLookupStatus');
+  let pending, timer, generation=0, composing=false;
+  function clear() { clearTimeout(timer);pending?.abort();generation++;list.replaceChildren(); }
+  function choose(row) {
+    clear();
+    modalFormEl.elements.symbol.value=row.symbol;
+    modalFormEl.elements.name.value=row.name;
+    modalFormEl.elements.asset_type.value=row.asset_type;
+    modalFormEl.elements.exchange.value=row.exchange||'';
+    modalFormEl.elements.currency.value=row.currency;
+    modalFormEl.elements.asset_type.dispatchEvent(new Event('change'));
+    input.value=row.name+' ('+row.symbol+')';
+    status.textContent='선택 완료. 수량과 매수단가를 입력하세요.';
+  }
+  function queue() {
+    clear();const q=input.value.trim();
+    if(!q || composing) {status.textContent='';return;}
+    const id=generation;
+    timer=setTimeout(async()=>{
+      pending=new AbortController();status.textContent='종목 검색 중…';
+      try {
+        const res=await fetch(API_BASE+'/market/symbols?q='+encodeURIComponent(q),{signal:pending.signal});
+        if(!res.ok) throw new Error('lookup failed');
+        const data=await res.json();
+        if(id!==generation || !input.isConnected || modalEl.classList.contains('hidden')) return;
+        for(const row of data.items||[]) {
+          const button=document.createElement('button');button.type='button';button.className='symbol-option';
+          const name=document.createElement('strong');name.textContent=row.name;
+          const detail=document.createElement('span');detail.textContent=row.symbol+' · '+row.market+' · '+row.currency;
+          button.append(name,detail);button.addEventListener('click',()=>choose(row));list.append(button);
+        }
+        status.textContent=list.children.length?(data.partial?'일부 시장 목록을 불러오지 못했어요.':'종목을 선택하세요.'):'검색 결과가 없어요. 아래에서 직접 입력할 수 있어요.';
+      } catch(err) {if(err.name!=='AbortError' && id===generation && input.isConnected) status.textContent='검색이 일시적으로 불가능해요. 직접 입력해 주세요.';}
+    },250);
+  }
+  input.addEventListener('compositionstart',()=>{composing=true;clear();});
+  input.addEventListener('compositionend',()=>{composing=false;queue();});
+  input.addEventListener('input',queue);
+  input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();list.querySelector('button')?.focus();}if(e.key==='Escape'){clear();status.textContent='';}});
+}
+
 function openHoldingForm(row, defaultAssetType) {
   const isEdit = !!row;
   const assetType = isEdit ? row.asset_type : (defaultAssetType || 'domestic_stock');
@@ -1027,6 +1114,7 @@ function openHoldingForm(row, defaultAssetType) {
   const currentCurrency = isEdit ? row.currency : (assetType === 'overseas_stock' ? 'USD' : 'KRW');
 
   const fieldsHtml = `
+    ${!isEdit ? `<div class="form-field symbol-search"><label for="symbolLookup">종목 검색</label><input id="symbolLookup" type="search" placeholder="삼성전자, AAPL, 비트코인" autocomplete="off" maxlength="60"><div id="symbolLookupStatus" class="field-hint" aria-live="polite"></div><div id="symbolLookupResults" class="symbol-results"></div></div>` : ''}
     <div class="form-field">
       <label>종목코드 (symbol)</label>
       <input name="symbol" required value="${isEdit ? escapeHtml(row.symbol) : ''}" ${isEdit ? 'readonly' : ''}>
@@ -1046,7 +1134,7 @@ function openHoldingForm(row, defaultAssetType) {
     </div>
     <div class="form-field">
       <label>매수일 (자산 변화 추적 시작 기준)</label>
-      <input name="purchase_date" type="date" required value="${isEdit ? (row.purchase_date || today) : today}">
+      <input name="purchase_date" type="date" required value="${escapeHtml(isEdit ? (row.purchase_date || today) : today)}">
     </div>
     <div class="form-field">
       <label>섹터 (선택, 예: 배당주/기술주/S&P500)</label>
@@ -1069,11 +1157,11 @@ function openHoldingForm(row, defaultAssetType) {
     </div>
     <div class="form-field">
       <label>수량</label>
-      <input name="quantity" type="number" step="any" required value="${isEdit ? row.quantity : 0}">
+      <input name="quantity" type="number" step="any" required value="${escapeHtml(isEdit ? row.quantity : 0)}">
     </div>
     <div class="form-field">
       <label>평단가 (매수 원가)</label>
-      <input name="avg_price" type="number" step="any" required value="${isEdit ? row.avg_price : 0}">
+      <input name="avg_price" type="number" step="any" required value="${escapeHtml(isEdit ? row.avg_price : 0)}">
     </div>
     <div class="form-field">
       <label>통화</label>
@@ -1083,6 +1171,7 @@ function openHoldingForm(row, defaultAssetType) {
           .join('')}
       </select>
     </div>
+    ${!isEdit ? `<div class="form-field" id="buyFxField"><label>매수 당시 원/달러 환율 (선택)</label><input name="fx_rate" type="number" min="0.0001" step="any" placeholder="확인된 실제 환율만 입력"><p class="field-hint">과거 환율이 없으면 추정 원가로 표시합니다.</p></div>` : ''}
   `;
 
   openModal(isEdit ? '보유 종목 수정' : '보유 종목 추가', fieldsHtml, async (formData) => {
@@ -1096,7 +1185,7 @@ function openHoldingForm(row, defaultAssetType) {
     const url = isEdit ? `${API_BASE}/holdings/${row.id}` : `${API_BASE}/holdings`;
     const method = isEdit ? 'PUT' : 'POST';
 
-    const res = await fetch(url, {
+    const res = await portfolioFetch(url, {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -1126,6 +1215,7 @@ function openHoldingForm(row, defaultAssetType) {
 
   function updateSymbolHint() {
     const v = assetTypeSelect.value;
+    const fx=document.getElementById('buyFxField');if(fx)fx.hidden=v!=='overseas_stock';
     if (v === 'domestic_stock') {
       symbolHint.textContent = '국내 주식: 종목코드 6자리 (예: 005930)';
     } else if (v === 'overseas_stock') {
@@ -1138,59 +1228,31 @@ function openHoldingForm(row, defaultAssetType) {
 
   updateSymbolHint();
   assetTypeSelect.addEventListener('change', updateSymbolHint);
+  setupSymbolLookup();
 }
 
 async function deleteHolding(id) {
   if (!confirm('이 보유 종목을 삭제하시겠습니까?')) return;
-  await fetch(`${API_BASE}/holdings/${id}`, { method: 'DELETE' });
+  try { await requireSaved(await portfolioFetch(`${API_BASE}/holdings/${id}`, { method: 'DELETE' })); } catch(err) { alert(err.message); return; }
   refreshAll();
 }
 
 /* ---------------------------------------------------------
    포트폴리오 공유 / 전환
 --------------------------------------------------------- */
-async function loadPortfolioSwitcher() {
-  const select = document.getElementById('portfolioSwitchSelect');
-  try {
-    const [sharedRes, activeRes] = await Promise.all([
-      fetch('/api/shares/shared-with-me'),
-      fetch('/api/shares/active'),
-    ]);
-    const shared = await sharedRes.json();
-    const active = await activeRes.json();
-
-    const options = [`<option value="me">내 포트폴리오</option>`];
-    shared.forEach((s) => {
-      options.push(
-        `<option value="${s.owner_id}">${escapeHtml(s.display_name || s.email)}님의 포트폴리오</option>`
-      );
-    });
-    select.innerHTML = options.join('');
-    select.value = active.isOwn ? 'me' : String(active.ownerId);
-  } catch (err) {
-    console.error('포트폴리오 목록 로딩 실패:', err);
-  }
+async function loadPortfolioSwitcher(user){
+ const select=document.getElementById('portfolioSwitchSelect'),me=String(user.id);
+ const raw=new URL(location.href).searchParams.get('portfolio'),wanted=raw||me;
+ select.replaceChildren(new Option('내 포트폴리오',me));
+ try{
+  const res=await fetch('/api/shares/shared-with-me');if(!res.ok)throw Error('공유 목록 조회 실패');
+  const shared=await res.json();for(const s of shared)select.add(new Option((s.display_name||s.email)+'님의 포트폴리오'+(s.permission==='view'?' (읽기 전용)':''),String(s.owner_id)));
+  if([...select.options].some(o=>o.value===wanted)){select.value=wanted;activePortfolioOwnerId=Number(wanted);return true;}
+ }catch(err){if(wanted===me){select.value=me;activePortfolioOwnerId=Number(me);return true;}}
+ select.add(new Option('접근 불가 · 다시 선택',wanted));select.value=wanted;activePortfolioOwnerId=null;
+ alert('공유 권한이 없거나 조회할 수 없습니다. 내 포트폴리오를 직접 선택해주세요.');return false;
 }
-
-async function switchPortfolio(value) {
-  const ownerId = value === 'me' ? null : Number(value);
-  try {
-    const res = await fetch('/api/shares/switch', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ownerId }),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      alert(err.error || '포트폴리오 전환 중 오류가 발생했습니다.');
-      return;
-    }
-    // 화면 전체를 다시 불러오는 게 가장 안전해서 새로고침합니다.
-    window.location.reload();
-  } catch (err) {
-    console.error('포트폴리오 전환 실패:', err);
-  }
-}
+function switchPortfolio(value){if(!/^[1-9]\d*$/.test(value))return;const url=new URL(location.href);url.searchParams.set('portfolio',value);location.assign(url.href);}
 
 function openShareModal() {
   const fieldsHtml = `
@@ -1198,6 +1260,7 @@ function openShareModal() {
       <label>공유할 사람 이메일</label>
       <input name="email" type="email" required placeholder="example@email.com">
     </div>
+<div class="form-field"><label>공유 권한</label><select name="permission"><option value="view">읽기 전용</option><option value="edit">수정 가능</option></select></div>
     <div id="shareListContainer" class="share-list"></div>
   `;
 
@@ -1207,7 +1270,7 @@ function openShareModal() {
     const res = await fetch('/api/shares', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, permission:formData.get('permission') }),
     });
     const data = await res.json();
 
@@ -1239,7 +1302,7 @@ async function renderShareList() {
     container.innerHTML = rows
       .map(
         (r) => `<div class="share-item">
-          <span>${escapeHtml(r.display_name || r.email)}</span>
+          <span>${escapeHtml(r.display_name || r.email)} · ${r.permission==='view'?'읽기 전용':'수정 가능'}</span>
           <button type="button" class="btn btn-sm btn-danger" onclick="revokeShare(${r.id})">취소</button>
         </div>`
       )
@@ -1251,7 +1314,7 @@ async function renderShareList() {
 
 async function revokeShare(id) {
   if (!confirm('공유를 취소하시겠습니까?')) return;
-  await fetch(`/api/shares/${id}`, { method: 'DELETE' });
+  try { await requireSaved(await fetch(`/api/shares/${id}`, { method: 'DELETE' })); } catch(err) { alert(err.message); return; }
   renderShareList();
 }
 
@@ -1268,20 +1331,21 @@ function openSellForm(row) {
     </div>
     <div class="form-field">
       <label>보유 수량</label>
-      <input value="${row.quantity}" disabled>
+      <input value="${escapeHtml(row.quantity)}" disabled>
     </div>
     <div class="form-field">
       <label>매도 수량</label>
-      <input name="quantity" type="number" step="any" min="0" max="${row.quantity}" required value="${row.quantity}">
+      <input name="quantity" type="number" step="any" min="0" max="${escapeHtml(row.quantity)}" required value="${escapeHtml(row.quantity)}">
     </div>
     <div class="form-field">
       <label>매도 단가 (${escapeHtml(row.currency)})</label>
-      <input name="price" type="number" step="any" required value="${row.current_price}">
+      <input name="price" type="number" step="any" required value="${escapeHtml(row.current_price)}">
     </div>
     <div class="form-field">
       <label>매도 일자</label>
       <input name="trade_date" type="date" required value="${today}">
     </div>
+    ${row.currency==='USD' ? `<div class="form-field"><label>거래 당시 원/달러 환율 (선택)</label><input name="fx_rate" type="number" min="0.0001" step="any" placeholder="확인된 실제 환율만 입력"><p class="field-hint">과거 환율 미입력 시 손익은 미확인 처리하거나 기존 기록을 보호합니다.</p></div>` : ''}
   `;
 
   openModal(`매도 등록 - ${row.name}`, fieldsHtml, async (formData) => {
@@ -1290,7 +1354,7 @@ function openSellForm(row) {
     payload.quantity = Number(payload.quantity);
     payload.price = Number(payload.price);
 
-    const res = await fetch(`${API_BASE}/transactions/sell`, {
+    const res = await portfolioFetch(`${API_BASE}/transactions/sell`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -1305,7 +1369,7 @@ function openSellForm(row) {
     const data = await res.json();
     closeModal();
     alert(
-      `매도가 등록됐어요.\n실현손익: ${data.realized_pnl >= 0 ? '+' : ''}${formatKRW(data.realized_pnl)}원\n남은 수량: ${data.remaining_quantity}`
+      `매도가 등록됐어요.\n실현손익: ${data.realized_pnl===null?'환율 미확인':(data.realized_pnl>=0?'+':'')+formatKRW(data.realized_pnl)+'원'}\n남은 수량: ${data.remaining_quantity}`
     );
     refreshAll();
   });
@@ -1335,7 +1399,7 @@ function closeStockDetailChart() {
 async function loadStockDetailChart(row, days) {
   try {
     const params = new URLSearchParams({ assetType: row.asset_type, days });
-    const res = await fetch(`${API_BASE}/holdings/${encodeURIComponent(row.symbol)}/price-history?${params.toString()}`);
+    const res = await portfolioFetch(`${API_BASE}/holdings/${encodeURIComponent(row.symbol)}/price-history?${params.toString()}`);
     if (!res.ok) throw new Error('price-history API 응답 오류');
     const rows = await res.json();
 
@@ -1411,7 +1475,7 @@ async function loadTransactionHistory() {
   if (assetType !== 'all') params.set('assetType', assetType);
 
   try {
-    const res = await fetch(`${API_BASE}/transactions?${params.toString()}`);
+    const res = await portfolioFetch(`${API_BASE}/transactions?${params.toString()}`);
     if (!res.ok) throw new Error('거래내역 API 응답 오류');
     const rows = await res.json();
 
@@ -1438,14 +1502,14 @@ async function loadTransactionHistory() {
         const pnlCell =
           t.trade_type === 'sell' && t.realized_pnl !== null
             ? `<span class="${t.realized_pnl >= 0 ? 'value-up' : 'value-down'}">${t.realized_pnl >= 0 ? '+' : ''}${formatKRW(t.realized_pnl)}원</span>`
-            : '-';
+            : (isBuy?'-':'환율 미확인');
         // 연결된 보유 종목이 없는 예전 거래도 이제는 수정/삭제가 가능합니다
         // (수정 시 보유수량 재계산은 연결된 종목이 있을 때만 자동으로 이루어집니다).
         const manageCell = `<button class="btn btn-sm btn-edit" onclick="openEditTransactionForm(txRowCache[${t.id}])">수정</button>
              <button class="btn btn-sm btn-danger" onclick="deleteTransaction(${t.id})">삭제</button>`;
 
         return `<tr>
-          <td>${t.trade_date}</td>
+          <td>${escapeHtml(t.trade_date)}</td>
           <td>${displayName}<span class="symbol-sub">${escapeHtml(t.symbol)}${institutionSuffix}</span></td>
           <td>${badge}</td>
           <td>${t.quantity.toLocaleString('ko-KR')}</td>
@@ -1476,16 +1540,17 @@ function openEditTransactionForm(tx) {
     </div>
     <div class="form-field">
       <label>수량</label>
-      <input name="quantity" type="number" step="any" min="0" required value="${tx.quantity}">
+      <input name="quantity" type="number" step="any" min="0" required value="${escapeHtml(tx.quantity)}">
     </div>
     <div class="form-field">
       <label>단가 (${currency})</label>
-      <input name="price" type="number" step="any" min="0" required value="${tx.price}">
+      <input name="price" type="number" step="any" min="0" required value="${escapeHtml(tx.price)}">
     </div>
     <div class="form-field">
       <label>거래일자</label>
-      <input name="trade_date" type="date" required value="${tx.trade_date}">
+      <input name="trade_date" type="date" required value="${escapeHtml(tx.trade_date)}">
     </div>
+    ${currency==='USD' ? `<div class="form-field"><label>거래 당시 원/달러 환율 (선택)</label><input name="fx_rate" type="number" min="0.0001" step="any" placeholder="확인된 실제 환율만 입력"><p class="field-hint">과거 환율 미입력 시 손익은 미확인 처리하거나 기존 기록을 보호합니다.</p></div>` : ''}
   `;
 
   openModal(`거래 수정 - ${displayName}`, fieldsHtml, async (formData) => {
@@ -1493,7 +1558,7 @@ function openEditTransactionForm(tx) {
     payload.quantity = Number(payload.quantity);
     payload.price = Number(payload.price);
 
-    const res = await fetch(`${API_BASE}/transactions/${tx.id}`, {
+    const res = await portfolioFetch(`${API_BASE}/transactions/${tx.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -1513,7 +1578,7 @@ function openEditTransactionForm(tx) {
 async function deleteTransaction(id) {
   if (!confirm('이 거래를 삭제하시겠습니까? 삭제하면 보유수량/평단가가 다시 계산돼요.')) return;
 
-  const res = await fetch(`${API_BASE}/transactions/${id}`, { method: 'DELETE' });
+  const res = await portfolioFetch(`${API_BASE}/transactions/${id}`, { method: 'DELETE' });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     alert(err.error || '거래 삭제 중 오류가 발생했습니다.');
@@ -1528,7 +1593,7 @@ async function deleteTransaction(id) {
 --------------------------------------------------------- */
 async function openSellPicker() {
   try {
-    const res = await fetch(`${API_BASE}/holdings`);
+    const res = await portfolioFetch(`${API_BASE}/holdings`);
     if (!res.ok) throw new Error('holdings API 응답 오류');
     const holdings = await res.json();
 
@@ -1574,7 +1639,7 @@ async function refreshLivePrices() {
   btn.disabled = true;
 
   try {
-    const res = await fetch(`${API_BASE}/holdings/refresh-prices`, { method: 'POST' });
+    const res = await requireSaved(await portfolioFetch(`${API_BASE}/holdings/refresh-prices`, { method: 'POST' }));
     const data = await res.json();
 
     renderRefreshResults(data.results);
@@ -1642,12 +1707,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   const user = await requireAuthOrRedirect();
   if (!user) return; // 로그인 안 되어있으면 이미 login.html로 이동됨
   setupUserBar(user);
-  await loadPortfolioSwitcher();
 
   document.getElementById('portfolioSwitchSelect').addEventListener('change', (e) => {
     switchPortfolio(e.target.value);
   });
   document.getElementById('shareBtn').addEventListener('click', openShareModal);
+  if(!(await loadPortfolioSwitcher(user))) return;
 
   loadMarketTicker();
   loadEconomicCalendar();
@@ -1708,13 +1773,14 @@ document.addEventListener('DOMContentLoaded', async () => {
    CSV 내보내기
 --------------------------------------------------------- */
 function exportHoldingsCsv() {
-  window.location.href = `${API_BASE}/export/holdings`;
+  window.location.href = `${API_BASE}/export/holdings?ownerId=${encodeURIComponent(activePortfolioOwnerId)}`;
 }
 
 function exportTransactionsCsv() {
   const tradeType = document.getElementById('txTypeFilter').value;
   const assetType = document.getElementById('txAssetTypeFilter').value;
   const params = new URLSearchParams();
+  params.set('ownerId',String(activePortfolioOwnerId));
   if (tradeType !== 'all') params.set('tradeType', tradeType);
   if (assetType !== 'all') params.set('assetType', assetType);
   window.location.href = `${API_BASE}/export/transactions?${params.toString()}`;

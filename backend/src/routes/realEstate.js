@@ -6,6 +6,27 @@ const { requireAuth } = require('../middleware/requireAuth');
 const { resolveOwner } = require('../middleware/resolveOwner');
 
 router.use(requireAuth, resolveOwner);
+router.use((req, res, next) => {
+  if (['POST', 'PUT'].includes(req.method)) {
+    const b = req.body || {};
+    const c = String(b.currency || 'KRW')
+      .trim()
+      .toUpperCase();
+    if (
+      !['KRW', 'USD'].includes(c) ||
+      typeof b.item_name !== 'string' ||
+      !b.item_name.trim() ||
+      b.item_name.length > 120 ||
+      b.balance == null ||
+      String(b.balance).trim() === '' ||
+      !Number.isFinite(Number(b.balance))
+    )
+      return res.status(400).json({ error: '통화(KRW/USD), 이름, 잔액을 확인해주세요.' });
+    b.currency = c;
+    b.balance = Number(b.balance);
+  }
+  next();
+});
 
 // GET /api/real-estate
 router.get('/', (req, res) => {
@@ -16,44 +37,51 @@ router.get('/', (req, res) => {
 });
 
 // POST /api/real-estate
+const { withMutation, problem, fail } = require('../services/tradeIntegrity');
 router.post('/', (req, res) => {
-  const { item_name, currency, balance } = req.body;
-  if (!item_name) {
-    return res.status(400).json({ error: 'item_name은 필수입니다.' });
+  try {
+    const b = req.body;
+    const result = withMutation(req, 'real_estates-add', () => {
+      const out = db
+        .prepare('INSERT INTO real_estates (user_id,item_name,currency,balance) VALUES (?,?,?,?)')
+        .run(req.ownerId, b.item_name.trim(), b.currency, b.balance);
+      snapshotNetWorth(req.ownerId);
+      return { id: out.lastInsertRowid };
+    });
+    res.status(201).json(result);
+  } catch (e) {
+    return fail(res, e);
   }
-  const stmt = db.prepare(
-    'INSERT INTO real_estates (user_id, item_name, currency, balance) VALUES (?, ?, ?, ?)'
-  );
-  const result = stmt.run(req.ownerId, item_name, currency || 'KRW', balance || 0);
-  snapshotNetWorth(req.ownerId);
-  res.status(201).json({ id: result.lastInsertRowid });
 });
-
-// PUT /api/real-estate/:id
 router.put('/:id', (req, res) => {
-  const { item_name, currency, balance } = req.body;
-  const stmt = db.prepare(
-    `UPDATE real_estates
-     SET item_name = ?, currency = ?, balance = ?, updated_at = datetime('now')
-     WHERE id = ? AND user_id = ?`
-  );
-  const result = stmt.run(item_name, currency, balance, req.params.id, req.ownerId);
-  if (result.changes === 0) {
-    return res.status(404).json({ error: '해당 항목을 찾을 수 없습니다.' });
+  try {
+    const b = req.body;
+    db.transaction(() => {
+      const result = db
+        .prepare(
+          "UPDATE real_estates SET item_name=?,currency=?,balance=?,updated_at=datetime('now') WHERE id=? AND user_id=?"
+        )
+        .run(b.item_name.trim(), b.currency, b.balance, req.params.id, req.ownerId);
+      if (!result.changes) throw problem('HOLDING_NOT_FOUND', 404);
+      snapshotNetWorth(req.ownerId);
+    })();
+    res.json({ updated: true });
+  } catch (e) {
+    return fail(res, e);
   }
-  snapshotNetWorth(req.ownerId);
-  res.json({ updated: true });
 });
-
-// DELETE /api/real-estate/:id
 router.delete('/:id', (req, res) => {
-  const stmt = db.prepare('DELETE FROM real_estates WHERE id = ? AND user_id = ?');
-  const result = stmt.run(req.params.id, req.ownerId);
-  if (result.changes === 0) {
-    return res.status(404).json({ error: '해당 항목을 찾을 수 없습니다.' });
+  try {
+    db.transaction(() => {
+      const result = db
+        .prepare('DELETE FROM real_estates WHERE id=? AND user_id=?')
+        .run(req.params.id, req.ownerId);
+      if (!result.changes) throw problem('HOLDING_NOT_FOUND', 404);
+      snapshotNetWorth(req.ownerId);
+    })();
+    res.json({ deleted: true });
+  } catch (e) {
+    return fail(res, e);
   }
-  snapshotNetWorth(req.ownerId);
-  res.json({ deleted: true });
 });
-
 module.exports = router;

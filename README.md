@@ -25,3 +25,10 @@ npm run dev
 git add .
 git commit -m "수정내용"
 git push
+## 2027-01 모바일·보안 업데이트
+- 계정별 요청 헤더와 공유 읽기/수정 권한을 서버에서 검증합니다. 이전 앱을 사용 중이라면 온라인에서 새로고침하세요.
+- 거래 및 보유수량 변경은 DB 트랜잭션으로 묶으며, 이전에 수동 보정된 원장과 확인되지 않은 과거 매도 환율은 임의로 덮어쓰지 않습니다.
+- 신규 USD 거래는 확인된 거래일 환율을 입력할 수 있습니다. 환율이 미확인인 과거 거래는 추정치/미확인으로 표시합니다.
+- 테스트: cd backend && npm test (인메모리 SQLite와 모의 OAuth만 사용, 운영 DB에 접속하지 않음).
+- 소셜 로그인: 운영 환경 변수에 OAUTH_PUBLIC_ORIGIN(웹사이트 origin), PORTFOLIO_GOOGLE_CLIENT_ID, PORTFOLIO_GOOGLE_CLIENT_SECRET, PORTFOLIO_KAKAO_CLIENT_ID, PORTFOLIO_KAKAO_CLIENT_SECRET를 설정하세요. 각 제공자에 동일 origin의 /api/auth/oauth/google/callback 및 /api/auth/oauth/kakao/callback을 등록하며, 카카오 OIDC 활성화가 필요합니다. 앱 키/비밀값은 GitHub에 올리지 않습니다.
+- 기존 이메일 로그인 후 로그인 연결 메뉴에서 현재 비밀번호로 재인증하여 한 번 연결합니다. 같은 이메일만으로 계정을 자동 결합하지 않습니다. 미설정 제공자는 표시되지 않습니다.

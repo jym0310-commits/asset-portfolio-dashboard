@@ -8,7 +8,7 @@ router.use(requireAuth);
 router.get('/my-shares', (req, res) => {
   const rows = db
     .prepare(
-      `SELECT ps.id, u.id AS user_id, u.email, u.display_name
+      `SELECT ps.id, u.id AS user_id, u.email, u.display_name, ps.permission
        FROM portfolio_shares ps
        JOIN users u ON u.id = ps.shared_with_user_id
        WHERE ps.owner_user_id = ?
@@ -21,7 +21,7 @@ router.get('/my-shares', (req, res) => {
 router.get('/shared-with-me', (req, res) => {
   const rows = db
     .prepare(
-      `SELECT ps.id, u.id AS owner_id, u.email, u.display_name
+      `SELECT ps.id, u.id AS owner_id, u.email, u.display_name, ps.permission
        FROM portfolio_shares ps
        JOIN users u ON u.id = ps.owner_user_id
        WHERE ps.shared_with_user_id = ?
@@ -32,7 +32,8 @@ router.get('/shared-with-me', (req, res) => {
 });
 
 router.post('/', (req, res) => {
-  const { email } = req.body;
+  const { email, permission = 'view' } = req.body;
+  if (!['view', 'edit'].includes(permission)) return res.status(400).json({error:'Invalid permission'});
   if (!email) {
     return res.status(400).json({ error: 'email은 필수입니다.' });
   }
@@ -49,14 +50,14 @@ router.post('/', (req, res) => {
   try {
     const result = db
       .prepare(
-        `INSERT INTO portfolio_shares (owner_user_id, shared_with_user_id, permission) VALUES (?, ?, 'edit')`
+        `INSERT INTO portfolio_shares (owner_user_id, shared_with_user_id, permission) VALUES (?, ?, ?)`
       )
-      .run(req.session.userId, target.id);
+      .run(req.session.userId, target.id, permission);
 
     res.status(201).json({
       id: result.lastInsertRowid,
       email: target.email,
-      display_name: target.display_name,
+      display_name: target.display_name, permission,
     });
   } catch (err) {
     if (err.message.includes('UNIQUE constraint failed')) {
@@ -98,6 +99,7 @@ router.post('/switch', (req, res) => {
 router.get('/active', (req, res) => {
   const activeOwnerId = req.session.activePortfolioOwnerId || req.session.userId;
   const isOwn = activeOwnerId === req.session.userId;
+  if (!isOwn && !db.prepare('SELECT 1 FROM portfolio_shares WHERE owner_user_id=? AND shared_with_user_id=?').get(activeOwnerId,req.session.userId)) return res.status(403).json({error:'공유 권한이 없습니다.'});
 
   const owner = db.prepare('SELECT id, email, display_name FROM users WHERE id = ?').get(activeOwnerId);
 

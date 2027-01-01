@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   trade_type TEXT NOT NULL CHECK (trade_type IN ('buy', 'sell')),
   quantity REAL NOT NULL,
   price REAL NOT NULL,
+  fx_rate REAL,
   realized_pnl REAL,
   trade_date TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -130,3 +131,8 @@ CREATE INDEX IF NOT EXISTS idx_transactions_user ON transactions(user_id);
 CREATE INDEX IF NOT EXISTS idx_net_worth_snapshots_user ON net_worth_snapshots(user_id);
 CREATE INDEX IF NOT EXISTS idx_portfolio_shares_shared_with ON portfolio_shares(shared_with_user_id);
 CREATE INDEX IF NOT EXISTS idx_financial_goals_user ON financial_goals(user_id);
+CREATE TABLE IF NOT EXISTS oauth_identities (provider TEXT NOT NULL CHECK(provider IN ('google','kakao')), subject_hash TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, linked_at TEXT NOT NULL DEFAULT(datetime('now')), PRIMARY KEY(provider, subject_hash), UNIQUE(provider,user_id));
+CREATE TABLE IF NOT EXISTS oauth_attempts (state_hash TEXT PRIMARY KEY, session_hash TEXT NOT NULL, provider TEXT NOT NULL, mode TEXT NOT NULL, user_id INTEGER, verifier TEXT NOT NULL, nonce TEXT NOT NULL, expires_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_oauth_attempts_expires ON oauth_attempts(expires_at);
+
+CREATE TABLE IF NOT EXISTS portfolio_mutations (actor_id INTEGER NOT NULL,owner_id INTEGER NOT NULL,request_id TEXT NOT NULL,operation TEXT NOT NULL,payload_hash TEXT NOT NULL,result_json TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT(datetime('now')),PRIMARY KEY(actor_id,owner_id,request_id));

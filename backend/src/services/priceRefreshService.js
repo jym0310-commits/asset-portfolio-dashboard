@@ -2,11 +2,13 @@ const { db } = require('../db');
 const { getDomesticPrice, getOverseasPrice } = require('./kisApi');
 const { getTickerPrices } = require('./upbitApi');
 const { toKRW } = require('../config');
-const { refreshExchangeRate } = require('./exchangeRateService');
+const { refreshExchangeRate, getLastUpdatedAt } = require('./exchangeRateService');
 
 // 모든 사용자의 보유중인 종목(holdings)을 대상으로 KIS(주식) + Upbit(코인) 시세를 갱신합니다.
 // price_history는 사용자별로 나뉘지 않는 공통 시세 데이터라, 한 번만 갱신하면 모든 사용자가 혜택을 봅니다.
-async function refreshAllPrices() {
+async function refreshAllPrices(ownerId = null) {
+  const ownerFilter=ownerId===null?'':' AND user_id = ?';
+  const ownerArgs=ownerId===null?[]:[ownerId];
   const today = new Date().toISOString().slice(0, 10);
   const results = [];
 
@@ -23,9 +25,9 @@ async function refreshAllPrices() {
   const stockHoldings = db
     .prepare(
       `SELECT DISTINCT symbol, asset_type, exchange
-       FROM holdings WHERE asset_type IN ('domestic_stock', 'overseas_stock')`
+       FROM holdings WHERE asset_type IN ('domestic_stock', 'overseas_stock')${ownerFilter}`
     )
-    .all();
+    .all(...ownerArgs);
 
   for (const h of stockHoldings) {
     try {
@@ -44,8 +46,8 @@ async function refreshAllPrices() {
 
   // 코인: Upbit API (전체 사용자 보유 코인, 중복 마켓은 한 번만 조회)
   const cryptoHoldings = db
-    .prepare(`SELECT DISTINCT symbol, asset_type FROM holdings WHERE asset_type = 'crypto'`)
-    .all();
+    .prepare(`SELECT DISTINCT symbol, asset_type FROM holdings WHERE asset_type = 'crypto'${ownerFilter}`)
+    .all(...ownerArgs);
   if (cryptoHoldings.length > 0) {
     try {
       const priceMap = await getTickerPrices(cryptoHoldings.map((h) => h.symbol));
@@ -75,17 +77,13 @@ async function refreshAllPrices() {
 // 특정 사용자(userId)의 오늘 날짜 자산 총액 스냅샷을 저장합니다.
 // (이미 있으면 덮어씁니다 - 하루에 여러 번 실행돼도 안전)
 function snapshotNetWorth(userId) {
+  const currencies=[]; for(const table of ['cash_accounts','real_estates','insurances','holdings']) currencies.push(...db.prepare('SELECT DISTINCT currency FROM '+table+' WHERE user_id=?').all(userId).map(r=>String(r.currency).trim().toUpperCase()));
+  if(currencies.some(c=>!['KRW','USD'].includes(c)) || (currencies.includes('USD')&&!getLastUpdatedAt())) return; // avoid recording an unverified snapshot
   const today = new Date().toISOString().slice(0, 10);
 
-  const cash = db
-    .prepare('SELECT COALESCE(SUM(balance), 0) AS total FROM cash_accounts WHERE user_id = ?')
-    .get(userId).total;
-  const realEstate = db
-    .prepare('SELECT COALESCE(SUM(balance), 0) AS total FROM real_estates WHERE user_id = ?')
-    .get(userId).total;
-  const insurance = db
-    .prepare('SELECT COALESCE(SUM(balance), 0) AS total FROM insurances WHERE user_id = ?')
-    .get(userId).total;
+  const cash = db.prepare('SELECT currency, SUM(balance) AS amount FROM cash_accounts WHERE user_id = ? GROUP BY currency').all(userId).reduce((sum,row)=>sum+toKRW(row.amount,String(row.currency).trim().toUpperCase()),0);
+  const realEstate = db.prepare('SELECT currency, SUM(balance) AS amount FROM real_estates WHERE user_id = ? GROUP BY currency').all(userId).reduce((sum,row)=>sum+toKRW(row.amount,String(row.currency).trim().toUpperCase()),0);
+  const insurance = db.prepare('SELECT currency, SUM(balance) AS amount FROM insurances WHERE user_id = ? GROUP BY currency').all(userId).reduce((sum,row)=>sum+toKRW(row.amount,String(row.currency).trim().toUpperCase()),0);
 
   const holdings = db.prepare('SELECT * FROM holdings WHERE user_id = ?').all(userId);
   let cryptoTotal = 0;

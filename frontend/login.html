@@ -93,11 +93,13 @@
         <button type="submit" class="btn btn-primary auth-submit" id="signupSubmitBtn" disabled>회원가입</button>
       </form>
 
+      <div id="oauthLogin" class="hidden"><p class="auth-link-row">소셜 로그인 (기존 계정 연결 후 이용)</p><p id="oauthLoginMessage" class="auth-error hidden" role="status"></p><div id="oauthLoginButtons" class="auth-form"></div></div>
       <p class="auth-hint">현금·부동산·주식·코인까지, 내 자산을 한눈에</p>
     </div>
   </div>
 
   <script src="js/auth.js"></script>
+  <script src="js/oauth.js"></script>
   <script src="js/pwa.js"></script>
 </body>
 </html>

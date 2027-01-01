@@ -75,7 +75,7 @@ router.get('/transactions', (req, res) => {
     SELECT t.*, h.name AS holding_name
     FROM transactions t
     LEFT JOIN holdings h
-      ON h.symbol = t.symbol AND h.asset_type = t.asset_type AND h.user_id = t.user_id
+      ON h.id = t.holding_id AND h.user_id = t.user_id
     WHERE t.user_id = ?
   `;
   const params = [req.ownerId];
