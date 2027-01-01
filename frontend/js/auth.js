@@ -12,36 +12,75 @@ function setupAuthPage() {
   const forgotPasswordRow = document.getElementById('forgotPasswordRow');
   const authTabs = document.querySelector('.auth-tabs');
 
-  loginTabBtn.addEventListener('click', () => {
-    loginTabBtn.classList.add('active');
-    signupTabBtn.classList.remove('active');
-    loginForm.classList.remove('hidden');
-    signupForm.classList.add('hidden');
-  });
+  const methods = document.getElementById('authMethods');
+  const termsBox = document.getElementById('signupTermsBox');
+  const emailBtn = document.getElementById('emailAuthBtn');
+  const googleBtn = document.getElementById('googleAuthBtn');
+  const kakaoBtn = document.getElementById('kakaoAuthBtn');
+  const hint = document.getElementById('oauthLoginHint');
+  const oauthMessage = document.getElementById('oauthLoginMessage');
 
-  signupTabBtn.addEventListener('click', () => {
-    signupTabBtn.classList.add('active');
-    loginTabBtn.classList.remove('active');
-    signupForm.classList.remove('hidden');
+  function showChooser(signup, preserveMessage = false) {
+    methods.dataset.mode = signup ? 'signup' : 'login';
+    methods.dataset.version = String(Number(methods.dataset.version || 0) + 1);
+    authTabs.classList.remove('hidden');
+    methods.classList.remove('hidden');
+    loginTabBtn.classList.toggle('active', !signup);
+    signupTabBtn.classList.toggle('active', signup);
+    loginTabBtn.setAttribute('aria-pressed', String(!signup));
+    signupTabBtn.setAttribute('aria-pressed', String(signup));
+    termsBox.classList.toggle('hidden', !signup);
     loginForm.classList.add('hidden');
+    signupForm.classList.add('hidden');
+    forgotForm.classList.add('hidden');
+    forgotPasswordRow.classList.add('hidden');
+    emailBtn.setAttribute('aria-expanded', 'false');
+    emailBtn.setAttribute('aria-controls', signup ? 'signupForm' : 'loginForm');
+    googleBtn.textContent = 'Google로 ' + (signup ? '가입' : '로그인');
+    kakaoBtn.textContent = '카카오로 ' + (signup ? '가입' : '로그인');
+    emailBtn.textContent = '이메일로 ' + (signup ? '가입' : '로그인');
+    hint.textContent = signup
+      ? '기존 자산 기록이 있다면 새로 가입하지 말고 기존 계정으로 로그인한 뒤 연결하세요.'
+      : '처음이라면 회원가입 탭에서 가입하세요.';
+    if (!preserveMessage) oauthMessage.classList.add('hidden');
+    document.getElementById('loginError').classList.add('hidden');
+    document.getElementById('signupError').classList.add('hidden');
+  }
+
+  loginTabBtn.addEventListener('click', () => showChooser(false));
+  signupTabBtn.addEventListener('click', () => showChooser(true));
+  emailBtn.addEventListener('click', () => {
+    methods.dataset.version = String(Number(methods.dataset.version || 0) + 1);
+    const signup = methods.dataset.mode === 'signup';
+    emailBtn.setAttribute('aria-expanded', 'true');
+    loginForm.classList.toggle('hidden', signup);
+    signupForm.classList.toggle('hidden', !signup);
+    forgotPasswordRow.classList.toggle('hidden', signup);
+    (signup ? signupForm : loginForm).querySelector('input:not([type="hidden"])')?.focus();
   });
 
   document.getElementById('forgotPasswordLink').addEventListener('click', (e) => {
     e.preventDefault();
+    methods.dataset.version = String(Number(methods.dataset.version || 0) + 1);
     authTabs.classList.add('hidden');
+    methods.classList.add('hidden');
+    termsBox.classList.add('hidden');
     loginForm.classList.add('hidden');
     signupForm.classList.add('hidden');
     forgotPasswordRow.classList.add('hidden');
     forgotForm.classList.remove('hidden');
+    document.getElementById('forgotError').classList.add('hidden');
+    document.getElementById('forgotSuccess').classList.add('hidden');
+    forgotForm.querySelector('input')?.focus();
   });
 
   document.getElementById('backToLoginLink').addEventListener('click', (e) => {
     e.preventDefault();
-    forgotForm.classList.add('hidden');
-    authTabs.classList.remove('hidden');
-    forgotPasswordRow.classList.remove('hidden');
-    loginTabBtn.click();
+    showChooser(false);
+    emailBtn.focus();
   });
+
+  showChooser(new URLSearchParams(window.location.search).get('mode') === 'signup', true);
 
   setupTermsAgreement();
 
