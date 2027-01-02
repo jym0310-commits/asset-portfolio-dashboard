@@ -931,3 +931,33 @@ td .symbol-sub {
 .pwa-install-help h2 { font-size:15px; font-weight:700; margin:0 0 8px; }
 .pwa-install-help p { font-size:13px; line-height:1.6; margin:0 0 12px; color:var(--text-dim); }
 .pwa-install-close { min-height:40px; }
+
+/* Compact allocation card: only the original left chart, not the dashboard layout. */
+.asset-allocation-panel { min-width: 0; }
+.asset-allocation-panel .panel-title { margin-bottom: 12px; }
+.asset-allocation-overview {
+  display: grid;
+  grid-template-columns: minmax(92px, 128px) minmax(0, 1fr);
+  gap: clamp(12px, 2vw, 22px);
+  align-items: center;
+  margin-bottom: 16px;
+}
+.asset-allocation-donut { position: relative; aspect-ratio: 1; width: 100%; min-width: 0; }
+.asset-allocation-head { min-width: 0; display: grid; gap: 5px; }
+.asset-allocation-label { color: var(--text-dim); font-size: 12px; line-height: 1.45; }
+#allocationTotal { color: var(--text); font-size: clamp(19px, 2vw, 27px); line-height: 1.25; letter-spacing: -.035em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.asset-allocation-rows { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.asset-allocation-row { display: grid; gap: 5px; min-width: 0; }
+.asset-allocation-row-text { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 8px; }
+.asset-allocation-category { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px; min-width: 0; font-size: 13px; }
+.asset-allocation-swatch { display: inline-block; flex: none; align-self: center; width: 9px; height: 9px; border-radius: 3px; background: var(--asset-color); margin-right: 3px; }
+.asset-allocation-pct { color: var(--text-dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+.asset-allocation-amount { font-size: 13px; color: var(--text); font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.asset-allocation-track { height: 4px; border-radius: 7px; background: var(--border); overflow: hidden; }
+.asset-allocation-track span { display: block; height: 100%; border-radius: inherit; background: var(--asset-color); }
+#allocationBasisNote { margin-top: 13px; line-height: 1.5; }
+@media (max-width: 400px) {
+  .asset-allocation-overview { grid-template-columns: 104px minmax(0, 1fr); gap: 12px; }
+  .asset-allocation-row-text { gap: 5px; }
+  .asset-allocation-category, .asset-allocation-amount { font-size: 12px; }
+}
