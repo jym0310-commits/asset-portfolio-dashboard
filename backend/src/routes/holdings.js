@@ -68,7 +68,8 @@ router.post('/', (req, res) => {
       fx_rate,
       cash_account_id,
     } = req.body;
-    const settlementAccount=accountChoice(cash_account_id);
+    if(accountChoice(cash_account_id)!==null) throw problem('SETTLEMENT_DISABLED',409);
+    const settlementAccount=null;
     if (
       typeof symbol !== 'string' ||
       !symbol.trim() ||
