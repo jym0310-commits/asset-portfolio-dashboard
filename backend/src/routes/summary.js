@@ -29,6 +29,8 @@ router.get('/', (req, res) => {
 
   let cryptoTotal = 0;
   let stockTotal = 0;
+  let domesticStockTotal = 0;
+  let domesticStockEstimated=false,overseasStockEstimated=false;
 
   const now=Date.now(),fx=getFxStatus(now);
   const evaluated=holdings.map(h=>({...h,...evaluateHolding(h,getQuoteForHolding(h,now),fx)})).filter(h=>h.quantity>0);
@@ -36,7 +38,11 @@ router.get('/', (req, res) => {
   for(const h of evaluated){
     const value=h.current_total_krw||0;
     if(h.asset_type==='crypto'){cryptoTotal+=value;cryptoEstimated||=h.valuation_estimated;}
-    else{stockTotal+=value;stockEstimated||=h.valuation_estimated;}
+    else{
+      stockTotal+=value;stockEstimated||=h.valuation_estimated;
+      if(h.asset_type==='domestic_stock'){domesticStockTotal+=value;domesticStockEstimated||=h.valuation_estimated;}
+      else if(h.asset_type==='overseas_stock'){overseasStockEstimated||=h.valuation_estimated;}
+    }
   }
 
   const total = cash + realEstate + insurance + cryptoTotal + stockTotal;
@@ -69,6 +75,11 @@ router.get('/', (req, res) => {
     realEstate: Math.round(realEstate),
     crypto: Math.round(cryptoTotal),
     stock: Math.round(stockTotal),
+    // Use the same evaluated holdings and displayed KRW total as the existing chart.
+    stockDomestic: Math.round(domesticStockTotal),
+    stockOverseas: Math.round(stockTotal)-Math.round(domesticStockTotal),
+    stock_domestic_estimated: domesticStockEstimated,
+    stock_overseas_estimated: overseasStockEstimated,
     insurance: Math.round(insurance),
     total: Math.round(total),
     baseline_date: baseline ? baseline.snapshot_date : null,
