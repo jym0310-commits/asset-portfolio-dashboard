@@ -1,4 +1,4 @@
-const CACHE_NAME = 'portfolionote-v10';
+const CACHE_NAME = 'portfolionote-v11';
 const STATIC_ASSETS = [
   '/index.html',
   '/login.html',
@@ -8,7 +8,7 @@ const STATIC_ASSETS = [
   '/css/style.css',
   '/css/wealth-dashboard.css?v=3',
   '/js/wealth-dashboard.js?v=3',
-  '/js/main.js?v=4',
+  '/js/main.js?v=5',
   '/css/wealth-month-picker.css?v=1',
   '/js/wealth-month-picker.js?v=1',
   '/js/auth.js',
