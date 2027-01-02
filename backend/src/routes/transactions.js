@@ -21,7 +21,8 @@ router.use(requireAuth, resolveOwner, validatePortfolioDates);
 router.post('/sell', (req, res) => {
   try {
     const {holding_id,quantity,price,trade_date,fx_rate,cash_account_id}=req.body;
-    const settlementAccount=accountChoice(cash_account_id);
+    if(accountChoice(cash_account_id)!==null) throw problem('SETTLEMENT_DISABLED',409);
+    const settlementAccount=null;
     const t = parseTrade(quantity, price, trade_date);
     const out = withMutation(req, 'holding-sell', () => {
       const h = db
@@ -131,6 +132,7 @@ router.put('/:id', (req, res) => {
           ? 'USD'
           : 'KRW';
       const link=validateLink(req,old,currency,context);
+      if(link && req.get('X-Confirm-Legacy-Settlement')!=='yes') throw problem('LEGACY_SETTLEMENT_CONFIRM',409);
       const rate =
         provided || t.trade_date !== old.trade_date
           ? tradeRate(currency, t.trade_date, fx_rate)
@@ -156,6 +158,7 @@ router.delete('/:id',(req,res)=>{
       const context=old.holding_id?beforeLedger(old.holding_id,req.ownerId):null;
       const currency=context?.h.currency||(old.asset_type==='overseas_stock'?'USD':'KRW');
       const link=validateLink(req,old,currency,context);
+      if(link && req.get('X-Confirm-Legacy-Settlement')!=='yes') throw problem('LEGACY_SETTLEMENT_CONFIRM',409);
       const settlement=deleteTrade(req,link);
       db.prepare('DELETE FROM transactions WHERE id=? AND user_id=?').run(old.id,req.ownerId);
       if(context)recalcHolding(old.holding_id,req.ownerId,context);
