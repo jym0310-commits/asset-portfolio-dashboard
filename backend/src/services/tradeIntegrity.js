@@ -65,6 +65,8 @@ function fail(res, err) {
             INVALID_CURRENCY: '지원하지 않는 통화입니다.',
             HOLDING_NOT_FOUND: '해당 보유 종목을 찾을 수 없습니다.',
             TRANSACTION_NOT_FOUND: '해당 거래를 찾을 수 없습니다.',
+            SETTLEMENT_DISABLED: '예수금 자동 연동 기능이 종료되었습니다. 화면을 새로고침하고 거래만 저장해주세요. 잔액은 변경되지 않았습니다.',
+            LEGACY_SETTLEMENT_CONFIRM: '이전에 예수금에 반영된 거래입니다. 기존 잔액 반영의 수정 또는 취소를 확인해야 합니다.',
             INVALID_SETTLEMENT_ACCOUNT: '예수금 계좌를 다시 선택해주세요.',
             INVALID_SETTLEMENT_AMOUNT: '예수금 반영 금액의 범위를 확인해주세요.',
             SETTLEMENT_KEY_REQUIRED: '안전한 예수금 중복 저장 방지를 위해 화면을 다시 열고 저장해주세요.',
