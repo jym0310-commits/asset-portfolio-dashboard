@@ -509,7 +509,8 @@ async function loadNetWorthHistory(days = 365) {
 function renderGrowthChart(rows) {
   const ctx = document.getElementById('growthChart');
   if (growthChartInstance) growthChartInstance.destroy();
-  const series=[['cash','cash_total'],['stock','stock_total'],['realEstate','real_estate_total'],['crypto','crypto_total'],['insurance','insurance_total']];
+  const series=[['cash','cash_total'],['stock','stock_total'],['realEstate','real_estate_total'],['crypto','crypto_total'],['insurance','insurance_total']]
+    .filter(([name,key])=>name!=='insurance'||rows.some(r=>Number.isFinite(r[key])&&r[key]!==0));
   growthChartInstance=new Chart(ctx,{
     type:'bar',
     data:{labels:rows.map(growthLabel),datasets:series.map(([name,key])=>({
