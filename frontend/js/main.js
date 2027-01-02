@@ -1262,52 +1262,6 @@ function settlementGross(quantity,price){
   const q=Number(quantity),p=Number(price),gross=q*p;
   return Number.isFinite(gross)&&q>0&&p>=0&&gross<=100_000_000_000_000?Number(gross.toFixed(8)):null;
 }
-function settlementPickerHtml(){
- return `<div class="form-field">
-   <label for="tradeSettlementAccount">예수금 계좌 (선택)</label>
-   <select name="cash_account_id" id="tradeSettlementAccount"><option value="">연결 안 함 · 거래 기록만 저장</option></select>
-   <p class="field-hint" id="tradeSettlementPreview" role="status">예수금 계좌 확인 중…</p>
-   <p class="field-hint">같은 통화의 현금 계좌를 선택하면 장부 잔액만 자동 반영됩니다. 실제 증권사·거래소 주문은 하지 않습니다. 수량 × 단가 (수수료·세금 미반영, 소수점 최대 8자리).</p>
- </div>`;
-}
-async function setupSettlementPicker(type,fixedCurrency){
- const select=document.getElementById('tradeSettlementAccount'),status=document.getElementById('tradeSettlementPreview');
- if(!select||!status)return;
- const owner=activePortfolioOwnerId,form=modalFormEl,qty=form.elements.quantity,price=form.elements[type==='buy'?'avg_price':'price'];
- const currency=()=>fixedCurrency||form.elements.currency?.value;
- let accounts=[],loaded=false,failed=false;
- function preview(){
-   if(!select.isConnected)return;
-   const account=accounts.find(a=>String(a.id)===select.value&&a.currency===currency()),gross=settlementGross(qty.value,price.value);
-   if(!account){
-     status.textContent=(loaded?(failed?'예수금 계좌 조회 실패. 연결 없이 저장할 수 있습니다.':accounts.some(a=>a.currency===currency())?'연결 안 함 · 현금 잔액은 변경되지 않습니다.':'같은 통화의 현금 계좌가 없습니다. 연결 없이 저장됩니다.'):'예수금 계좌 확인 중…')+(gross!==null?' 거래금액 '+settlementAmountText(gross,currency()):'');
-     return;
-   }
-   const signed=type==='buy'?-gross:gross;
-   status.textContent=gross===null?'수량과 단가를 입력하세요.':(type==='buy'?'차감 ':'입금 ')+settlementAmountText(gross,currency())+' · 현재 잔액 '+settlementAmountText(account.balance,currency())+' · 예상 잔액 '+settlementAmountText(account.balance+signed,currency())+(type==='buy'&&account.balance<gross?' (잔액 부족: 저장되지 않습니다.)':'');
- }
- function rebuild(){
-   if(!select.isConnected)return;
-   const prior=select.value,matching=accounts.filter(a=>a.currency===currency());
-   const none=new Option('연결 안 함 · 거래 기록만 저장','');
-   select.replaceChildren(none,...matching.map(a=>new Option(a.account_name+' · '+settlementAmountText(a.balance,a.currency),String(a.id))));
-   if(matching.some(a=>String(a.id)===prior))select.value=prior;
-   else select.value='';
-   preview();
- }
- select.addEventListener('change',preview);qty.addEventListener('input',preview);price.addEventListener('input',preview);
- if(!fixedCurrency){form.elements.currency?.addEventListener('change',rebuild);form.elements.asset_type?.addEventListener('change',rebuild);}
- preview();
- try{
-   const res=await portfolioFetch(API_BASE+'/cash',{cache:'no-store'});
-   if(!res.ok)throw Error('cash lookup');
-   const rows=await res.json();
-   if(activePortfolioOwnerId!==owner||!select.isConnected||modalEl.classList.contains('hidden'))return;
-   accounts=Array.isArray(rows)?rows.filter(a=>Number.isSafeInteger(a.id)&&Number.isFinite(a.balance)&&['KRW','USD'].includes(a.currency)):[];
- }catch(err){failed=true;}
- loaded=true;
- if(activePortfolioOwnerId===owner&&select.isConnected)rebuild();
-}
 function settlementResultText(data){
  const s=data?.settlement;
  return s&&Number.isFinite(s.applied_delta)?'\n예수금 '+(s.applied_delta<0?'차감 ':s.applied_delta>0?'입금 ':'변동 없음 ')+settlementAmountText(Math.abs(s.applied_delta),s.currency)+' · 잔액 '+settlementAmountText(s.balance,s.currency):'';
@@ -1386,7 +1340,6 @@ function openHoldingForm(row, defaultAssetType) {
           .join('')}
       </select>
     </div>
-    ${!isEdit?settlementPickerHtml():''}
     ${!isEdit ? `<div class="form-field" id="buyFxField"><label>매수 당시 원/달러 환율 (선택)</label><input name="fx_rate" type="number" min="0.0001" step="any" placeholder="확인된 실제 환율만 입력"><p class="field-hint">과거 환율이 없으면 추정 원가로 표시합니다.</p></div>` : ''}
   `;
 
@@ -1418,9 +1371,9 @@ function openHoldingForm(row, defaultAssetType) {
 
     if (!isEdit && data.merged) {
       alert(
-        `이미 보유중인 종목이라 합산했어요.\n합산 후 수량: ${data.quantity}\n합산 후 평단가: ${data.avg_price}`+settlementResultText(data)
+        `이미 보유중인 종목이라 합산했어요.\n합산 후 수량: ${data.quantity}\n합산 후 평단가: ${data.avg_price}`
       );
-    }else if(!isEdit&&data.settlement){alert('매수가 등록됐어요.'+settlementResultText(data));}
+    }
 
     refreshAll();
   });
@@ -1446,7 +1399,6 @@ function openHoldingForm(row, defaultAssetType) {
   updateSymbolHint();
   assetTypeSelect.addEventListener('change', updateSymbolHint);
   setupSymbolLookup();
-  if(!isEdit)void setupSettlementPicker('buy');
 }
 
 async function deleteHolding(id) {
@@ -1563,7 +1515,6 @@ function openSellForm(row) {
       <label>매도 일자</label>
       <input name="trade_date" type="date" required value="${today}">
     </div>
-    ${settlementPickerHtml()}
     ${row.currency==='USD' ? `<div class="form-field"><label>거래 당시 원/달러 환율 (선택)</label><input name="fx_rate" type="number" min="0.0001" step="any" placeholder="확인된 실제 환율만 입력"><p class="field-hint">과거 환율 미입력 시 손익은 미확인 처리하거나 기존 기록을 보호합니다.</p></div>` : ''}
   `;
 
@@ -1588,11 +1539,10 @@ function openSellForm(row) {
     const data = await res.json();
     closeModal();
     alert(
-      `매도가 등록됐어요.\n실현손익: ${data.realized_pnl===null?'환율 미확인':(data.realized_pnl>=0?'+':'')+formatKRW(data.realized_pnl)+'원'}\n남은 수량: ${data.remaining_quantity}`+settlementResultText(data)
+      `매도가 등록됐어요.\n실현손익: ${data.realized_pnl===null?'환율 미확인':(data.realized_pnl>=0?'+':'')+formatKRW(data.realized_pnl)+'원'}\n남은 수량: ${data.remaining_quantity}`
     );
     refreshAll();
   });
-  void setupSettlementPicker('sell',row.currency);
 }
 
 /* ---------------------------------------------------------
@@ -1731,7 +1681,7 @@ async function loadTransactionHistory() {
 
         return `<tr>
           <td>${escapeHtml(t.trade_date)}</td>
-          <td>${displayName}<span class="symbol-sub">${escapeHtml(t.symbol)}${institutionSuffix}</span>${t.cash_account_id?`<span class="symbol-sub">예수금 연결 · ${escapeHtml(t.cash_account_name||'계좌')} · ${escapeHtml(settlementAmountText(t.settlement_delta,t.settlement_currency))}</span>`:''}</td>
+          <td>${displayName}<span class="symbol-sub">${escapeHtml(t.symbol)}${institutionSuffix}</span>${t.cash_account_id?`<span class="symbol-sub">이전 예수금 반영 · ${escapeHtml(t.cash_account_name||'계좌')} · ${escapeHtml(settlementAmountText(t.settlement_delta,t.settlement_currency))}</span>`:''}</td>
           <td>${badge}</td>
           <td>${t.quantity.toLocaleString('ko-KR')}</td>
           <td>${formatPrice(t.price, currency)}</td>
@@ -1771,10 +1721,10 @@ function openEditTransactionForm(tx) {
       <label>거래일자</label>
       <input name="trade_date" type="date" required value="${escapeHtml(tx.trade_date)}">
     </div>
-    ${tx.cash_account_id?`<div class="form-field"><label>연결된 예수금</label>
+    ${tx.cash_account_id?`<div class="form-field"><label>이전 거래에 반영된 예수금</label>
       <input disabled value="${escapeHtml(tx.cash_account_name||'연결 계좌')} · ${escapeHtml(tx.settlement_currency)}">
       <p class="field-hint" id="settlementEditPreview" role="status"></p>
-      <p class="field-hint">수량·단가 수정 시 기존 예수금 반영액과 변경액의 차이만 장부에 반영합니다. 수수료·세금 미반영. 연결 계좌 변경은 불가합니다.</p></div>`:'<p class="field-hint">예수금 미연결 거래입니다. 잔액은 변경되지 않습니다.</p>'}
+      <p class="field-hint">이전 버전에서 예수금에 이미 반영한 거래입니다. 수정 시 변경액을 장부에 다시 반영할지 확인합니다.</p></div>`:''}
     ${currency==='USD' ? `<div class="form-field"><label>거래 당시 원/달러 환율 (선택)</label><input name="fx_rate" type="number" min="0.0001" step="any" placeholder="확인된 실제 환율만 입력"><p class="field-hint">과거 환율 미입력 시 손익은 미확인 처리하거나 기존 기록을 보호합니다.</p></div>` : ''}
   `;
 
@@ -1783,9 +1733,10 @@ function openEditTransactionForm(tx) {
     payload.quantity = Number(payload.quantity);
     payload.price = Number(payload.price);
 
+    if(tx.cash_account_id&&!confirm('이전 버전에서 예수금에 이미 반영된 거래입니다. 변경 금액을 예수금 장부에도 반영할까요?'))return;
     const res = await portfolioFetch(`${API_BASE}/transactions/${tx.id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json','Idempotency-Key':modalOperationId },
+      headers: { 'Content-Type': 'application/json','Idempotency-Key':modalOperationId,...(tx.cash_account_id?{'X-Confirm-Legacy-Settlement':'yes'}:{}) },
       body: JSON.stringify(payload),
     });
 
@@ -1804,9 +1755,9 @@ function openEditTransactionForm(tx) {
 
 async function deleteTransaction(id) {
   const tx=txRowCache[id];
-  if (!confirm('이 거래를 삭제하시겠습니까? 보유수량/평단가가 다시 계산돼요.'+(tx?.cash_account_id?' 연결된 예수금 반영액도 취소됩니다.':''))) return;
+  if (!confirm('이 거래를 삭제하시겠습니까? 보유수량/평단가가 다시 계산돼요.'+(tx?.cash_account_id?' 이전 버전에서 이미 반영된 예수금 금액도 취소됩니다.':''))) return;
 
-  const res = await portfolioFetch(`${API_BASE}/transactions/${id}`, {method:'DELETE',headers:{'Idempotency-Key':crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')}});
+  const res = await portfolioFetch(`${API_BASE}/transactions/${id}`, {method:'DELETE',headers:{'Idempotency-Key':crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''),...(tx?.cash_account_id?{'X-Confirm-Legacy-Settlement':'yes'}:{})}});
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     alert(err.error || '거래 삭제 중 오류가 발생했습니다.');
@@ -1958,6 +1909,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   loadStockGrowthChart();
   loadCryptoGrowthChart();
   loadCryptoRealizedPnlYears();
+  document.getElementById('portfolioAdditionalAnalysis')?.addEventListener('toggle',e=>{if(e.target.open){window.PortfolioWealth?.refresh();loadCryptoGrowthChart(Number(document.getElementById('cryptoGrowthRangeSelect')?.value||365));loadCryptoRealizedPnlYears();}});
   document.getElementById('cryptoGrowthRangeSelect')?.addEventListener('change',e=>loadCryptoGrowthChart(Number(e.target.value)));
   document.getElementById('cryptoGrowthModeSelect')?.addEventListener('change',()=>loadCryptoGrowthChart(Number(document.getElementById('cryptoGrowthRangeSelect')?.value||365)));
   document.getElementById('cryptoRealizedPnlYearSelect')?.addEventListener('change',loadCryptoRealizedPnl);
