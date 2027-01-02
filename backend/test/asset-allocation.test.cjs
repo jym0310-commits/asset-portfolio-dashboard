@@ -1,0 +1,53 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+process.env.SQLITE_PATH=':memory:';
+const fxPath=require.resolve('../src/services/exchangeRateService');
+require.cache[fxPath]={id:fxPath,filename:fxPath,loaded:true,exports:{getCachedUsdKrwRate:()=>1400,getLastUpdatedAt:()=>new Date(),getFxStatus:()=>({rate:1400,status:'recent',source:'synthetic',updated_at:new Date().toISOString()})}};
+const {db,initSchema}=require('../src/db');initSchema();
+const {recordQuote}=require('../src/services/quoteQuality');
+const app=require('express')();
+app.use((req,res,next)=>{req.session={userId:Number(req.get('X-Test-User'))};next();});
+app.use('/summary',require('../src/routes/summary'));
+const user=e=>Number(db.prepare('INSERT INTO users(email,password_hash) VALUES(?,?)').run(e,'synthetic').lastInsertRowid);
+const A=user('allocation-a@example.invalid'),B=user('allocation-b@example.invalid');
+const holdings=db.prepare('INSERT INTO holdings(user_id,symbol,name,asset_type,quantity,avg_price,currency,purchase_fx_rate) VALUES(?,?,?,?,?,?,?,?)');
+holdings.run(A,'DEMO-A','Domestic','domestic_stock',2,100,'KRW',null);
+holdings.run(A,'DEMO-B','Overseas','overseas_stock',3,20,'USD',1300);
+holdings.run(A,'DEMO-C','Coin','crypto',0.5,200,'KRW',null);
+holdings.run(B,'DEMO-X','Other account','domestic_stock',100,900,'KRW',null);
+const now=new Date(),day=now.toISOString().slice(0,10);
+recordQuote('DEMO-A','domestic_stock',day,110,now.toISOString(),'fixture');
+recordQuote('DEMO-B','overseas_stock',day,25,now.toISOString(),'fixture');
+recordQuote('DEMO-C','crypto',day,400,now.toISOString(),'fixture');
+db.prepare('INSERT INTO cash_accounts(user_id,account_name,currency,balance) VALUES(?,?,?,?)').run(A,'Fixture cash','KRW',1000);
+db.prepare('INSERT INTO real_estates(user_id,item_name,currency,balance) VALUES(?,?,?,?)').run(A,'Fixture net property','KRW',-500);
+db.prepare('INSERT INTO insurances(user_id,product_name,currency,balance) VALUES(?,?,?,?)').run(A,'Fixture insurance','KRW',100);
+const code=fs.readFileSync(path.resolve(__dirname,'../../frontend/js/main.js'),'utf8');
+const start=code.indexOf('function buildAllocationRows('),end=code.indexOf('function renderAllocationChart(',start);
+assert.ok(start>=0&&end>start);
+const sandbox={formatKRW:v=>Math.round(v).toLocaleString('ko-KR')};vm.createContext(sandbox);vm.runInContext(code.slice(start,end),sandbox);
+test('allocation rows: exact split, negative values, insurance, zero and older API fallback',()=>{
+ const data={cash:1000,stock:105220,stockDomestic:220,stockOverseas:105000,crypto:200,realEstate:-500,insurance:100,total:106020};
+ const result=sandbox.buildAllocationRows(data);
+ assert.equal(result.splitValid,true);assert.equal(result.positiveTotal,106520);
+ assert.equal(result.rows.length,6);assert.equal(result.rows.filter(x=>x.pct!==null).reduce((a,x)=>a+x.pct,0).toFixed(8),'100.00000000');
+ assert.equal(result.rows.find(r=>r.label==='부동산').pct,null);
+ assert.equal(result.rows.reduce((a,r)=>a+r.value,0),data.total);
+ const fallback=sandbox.buildAllocationRows({...data,stockDomestic:undefined,stockOverseas:undefined});
+ assert.equal(fallback.splitValid,false);assert.ok(fallback.rows.find(r=>r.label==='주식 (합산)'));assert.equal(fallback.positiveTotal,result.positiveTotal);
+ const none=sandbox.buildAllocationRows({cash:0,stock:0,stockDomestic:0,stockOverseas:0,crypto:0,realEstate:0,insurance:0,total:0});assert.equal(none.positiveTotal,0);assert.ok(none.rows.every(x=>x.pct===null));
+ assert.equal(sandbox.compactAllocationAmount(262200000),'2.62억');
+});
+test('summary stock groups use owned holdings and exactly reconcile to previous stock total',async()=>{
+ const server=await new Promise(r=>{const s=app.listen(0,'127.0.0.1',()=>r(s));});
+ try{
+  const url='http://127.0.0.1:'+server.address().port+'/summary';
+  const response=await fetch(url,{headers:{'X-Test-User':String(A),'X-Portfolio-Owner':String(A)}});
+  assert.equal(response.status,200);const data=await response.json();
+  assert.equal(data.stockDomestic,220);assert.equal(data.stockOverseas,105000);assert.equal(data.stock,105220);assert.equal(data.stockDomestic+data.stockOverseas,data.stock);
+  assert.equal(data.crypto,200);assert.equal(data.cash,1000);assert.equal(data.realEstate,-500);assert.equal(data.insurance,100);assert.equal(data.total,106020);
+  assert.equal(data.stock_domestic_estimated,false);assert.equal(data.stock_overseas_estimated,false);
+  const denied=await fetch(url,{headers:{'X-Test-User':String(B),'X-Portfolio-Owner':String(A)}});assert.equal(denied.status,403);
+ }finally{await new Promise(r=>server.close(r));db.close();}
+});
