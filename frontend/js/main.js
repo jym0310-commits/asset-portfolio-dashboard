@@ -344,6 +344,8 @@ function loadSummary(){
       console.error('요약 카드 로딩 실패:',err);
       if(generation===summaryGeneration&&owner===activePortfolioOwnerId){
         if(allocationChartInstance){allocationChartInstance.destroy();allocationChartInstance=null;}
+        const total=document.getElementById('allocationTotal'),rows=document.getElementById('allocationRows');
+        if(total)total.textContent='미확인';if(rows)rows.innerHTML='<li class="loading-text">자산 내역을 불러오지 못했습니다.</li>';
         setChartNote('allocationChart','allocationBasisNote','현재 자산 평가를 조회하지 못했습니다. 새로고침해주세요.');
       }
       return null;
@@ -383,81 +385,76 @@ function renderChangeBadge(elementId, changeInfo) {
   el.className = `change ${change > 0 ? 'up' : 'down'}`;
 }
 
+// Keep the original allocation/summary valuation basis; only split stock by market.
+function buildAllocationRows(summary) {
+  const splitValid=Number.isFinite(summary.stockDomestic)&&Number.isFinite(summary.stockOverseas)&&
+    summary.stockDomestic+summary.stockOverseas===summary.stock;
+  const rows=[
+    {label:'현금',value:summary.cash,color:'#b9a4f4'},
+    ...(splitValid?[
+      {label:'국내주식',value:summary.stockDomestic,color:'#79bdcd',estimated:summary.stock_domestic_estimated},
+      {label:'해외주식',value:summary.stockOverseas,color:'#dfa6df',estimated:summary.stock_overseas_estimated}
+    ]:[{label:'주식 (합산)',value:summary.stock,color:'#79bdcd',estimated:summary.stock_estimated}]),
+    {label:'코인',value:summary.crypto,color:'#b6d7a9',estimated:summary.crypto_estimated},
+    {label:'부동산',value:summary.realEstate,color:'#8c75e7'},
+    ...(summary.insurance!==0&&Number.isFinite(summary.insurance)?[{label:'보험',value:summary.insurance,color:'#e6c27b'}]:[])
+  ];
+  const positiveTotal=rows.reduce((n,r)=>n+(Number.isFinite(r.value)&&r.value>0?r.value:0),0);
+  return {rows:rows.map(r=>({...r,pct:positiveTotal>0&&Number.isFinite(r.value)&&r.value>=0?100*r.value/positiveTotal:null})),positiveTotal,splitValid};
+}
+function compactAllocationAmount(value) {
+  if(!Number.isFinite(value))return '미확인';
+  const abs=Math.abs(value),sign=value<0?'-':'';
+  if(abs>=100000000)return sign+(abs/100000000).toLocaleString('ko-KR',{maximumFractionDigits:2})+'억';
+  if(abs>=10000)return sign+(abs/10000).toLocaleString('ko-KR',{maximumFractionDigits:1})+'만';
+  return formatKRW(value)+'원';
+}
 function renderAllocationChart(summary) {
-  const ctx = document.getElementById('allocationChart');
-  const entries = ['cash', 'realEstate', 'crypto', 'stock', 'insurance']
-    .map((key) => ({ key, value: summary[key] }))
-    .filter((e) => e.value > 0);
-
-  const total = entries.reduce((sum, e) => sum + e.value, 0);
+  const ctx=document.getElementById('allocationChart');
+  const list=document.getElementById('allocationRows'),exact=document.getElementById('allocationTotal');
+  const {rows,positiveTotal,splitValid}=buildAllocationRows(summary);
   const signedTotal=summary.total;
-  const hasNegative=['cash','realEstate','crypto','stock','insurance'].some(k=>Number.isFinite(summary[k])&&summary[k]<0);
-  setChartNote('allocationChart','allocationBasisNote','현재 자산 장부 기준 · 별도 등록 부채를 차감하기 전 (기존 음수 항목은 그대로 포함).'+(hasNegative?' 도넛 비중은 양수 자산에 한하며, 가운데 합계에는 음수도 반영됩니다.':'')+(summary.valuation_estimated?' 일부 평가 추정치 포함.':''));
-
-  const centerTextPlugin = {
-    id: 'allocationCenterText',
-    beforeDraw(chart) {
-      const { ctx, chartArea } = chart;
-      if (!chartArea) return;
-      const centerX = (chartArea.left + chartArea.right) / 2;
-      const centerY = (chartArea.top + chartArea.bottom) / 2;
-
-      ctx.save();
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-
-      ctx.font = '600 13px sans-serif';
-      ctx.fillStyle = '#9a9aa8';
-      ctx.fillText('자산 장부 합계', centerX, centerY - 14);
-
-      ctx.font = '700 22px sans-serif';
-      ctx.fillStyle = '#f5f5f7';
-      ctx.fillText(Number.isFinite(signedTotal)?`${summary.valuation_estimated?'약 ':''}${formatKRW(signedTotal)}원`:'미확인', centerX, centerY + 12);
-
-      ctx.restore();
-    },
+  const hasNegative=rows.some(r=>Number.isFinite(r.value)&&r.value<0);
+  if(exact)exact.textContent=Number.isFinite(signedTotal)?(summary.valuation_estimated?'약 ':'')+formatKRW(signedTotal)+'원':'미확인';
+  if(list)list.innerHTML=rows.map(r=>{
+    const pct=r.pct===null?'—':r.pct.toFixed(1)+'%';
+    const amount=Number.isFinite(r.value)?(r.estimated?'약 ':'')+formatKRW(r.value)+'원':'미확인';
+    // Static colors, fixed category labels and finite numbers only.
+    return `<li class="asset-allocation-row" style="--asset-color:${r.color}">
+      <div class="asset-allocation-row-text">
+        <span class="asset-allocation-category"><span class="asset-allocation-swatch" aria-hidden="true"></span>${r.label}<span class="asset-allocation-pct">${pct}</span></span>
+        <strong class="asset-allocation-amount">${amount}</strong>
+      </div>
+      <div class="asset-allocation-track" aria-hidden="true"><span style="width:${r.pct===null?0:Math.min(100,r.pct)}%"></span></div>
+    </li>`;
+  }).join('');
+  setChartNote('allocationChart','allocationBasisNote',
+    '현재 자산 장부 기준 · 별도 등록 부채 차감 전 (기존 음수 항목 포함).'+
+    (hasNegative?' 비중은 양수 자산 기준이며, 합계에는 음수도 반영됩니다.':'')+
+    (!splitValid?' 국내·해외 주식 구분 자료를 아직 확인하지 못했습니다.':'')+
+    (summary.valuation_estimated?' 일부 평가 추정치 포함.':''));
+  const entries=rows.filter(r=>Number.isFinite(r.value)&&r.value>0);
+  const empty=positiveTotal<=0;
+  const centerTextPlugin={
+    id:'allocationCenterText',
+    beforeDraw(chart){
+      const {ctx,chartArea}=chart;if(!chartArea)return;
+      const x=(chartArea.left+chartArea.right)/2,y=(chartArea.top+chartArea.bottom)/2;
+      const radius=Math.min(chartArea.width,chartArea.height);
+      const text=compactAllocationAmount(signedTotal);
+      ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.font='500 '+Math.max(9,Math.min(12,radius*.087))+'px sans-serif';ctx.fillStyle='#a5a6b8';
+      ctx.fillText('자산 합계',x,y-9);
+      ctx.font='700 '+Math.max(12,Math.min(19,radius*.13))+'px sans-serif';ctx.fillStyle='#f5f5f7';
+      ctx.fillText(text,x,y+8,radius*.57);ctx.restore();
+    }
   };
-
-  if (allocationChartInstance) {
-    allocationChartInstance.destroy();
-  }
-  allocationChartInstance = new Chart(ctx, {
-    type: 'doughnut',
-    data: {
-      labels: entries.map((e) => {
-        const pct = total > 0 ? ((e.value / total) * 100).toFixed(1) : 0;
-        return `${CATEGORY_LABELS[e.key]} ${pct}%`;
-      }),
-      datasets: [
-        {
-          data: entries.map((e) => e.value),
-          backgroundColor: entries.map((e) => CATEGORY_COLORS[e.key]),
-          borderColor: '#16161f',
-          borderWidth: 2,
-        },
-      ],
-    },
-    plugins: [centerTextPlugin],
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      cutout: '65%',
-      plugins: {
-        legend: {
-          position: 'bottom',
-          labels: { color: '#f5f5f7', boxWidth: 12, padding: 12 },
-        },
-        tooltip: {
-          callbacks: {
-            label: (context) => {
-              const pct = total > 0 ? ((context.raw / total) * 100).toFixed(1) : 0;
-              const name = CATEGORY_LABELS[entries[context.dataIndex].key];
-              return `${name}: ${formatKRW(context.raw)}원 (${pct}%)`;
-            },
-          },
-        },
-      },
-    },
+  if(allocationChartInstance)allocationChartInstance.destroy();
+  allocationChartInstance=new Chart(ctx,{type:'doughnut',data:{
+    labels:empty?['양수 자산 없음']:entries.map(r=>r.label),
+    datasets:[{data:empty?[1]:entries.map(r=>r.value),backgroundColor:empty?['#323247']:entries.map(r=>r.color),borderWidth:0,hoverOffset:0}]
+  },plugins:[centerTextPlugin],options:{responsive:true,maintainAspectRatio:false,cutout:'72%',animation:false,
+    events:[],plugins:{legend:{display:false},tooltip:{enabled:false}}}
   });
 }
 
